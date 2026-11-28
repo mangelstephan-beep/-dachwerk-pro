@@ -1506,26 +1506,27 @@
       const d=r.data,head=d.number?`${d.number} ${d.title}`:d.title;
       return {text:[d.title,d.text].filter(Boolean).join('\n'),unit:d.unit,minutes:d.minutes || 0,material:d.material || 0,equipment:d.equipment || 0,groupPath:String(d.group || '').replace(/^\d{4}\s+/,''),catalogRef:head};
     }
-    // Katalog-Import (z. B. Preisliste V8): alles oder nichts. Gleiche Katalognummer = Aktualisierung, sonst neu.
+    // Katalog-Import: nur fehlende Nummern ergänzen; vorhandene Werte und Freigaben bleiben erhalten.
     importServices(rows, source={}) {
       if(!Array.isArray(rows) || !rows.length || rows.length>2000)throw Error('Bitte 1 bis 2000 Leistungsbausteine importieren.');
       const label=String(source.source || '').trim();
       if(!label)throw Error('Quelle / Fassung des Katalogs fehlt.');
       let staging=this.backup();
       const staged=new Store({getItem:()=>staging,setItem:(_k,v)=>{staging=v;}});
-      const seen=new Set();let created=0,updated=0;
-      const imported=rows.map(row=>{
+      const seen=new Set();let created=0,skipped=0;
+      const imported=rows.flatMap(row=>{
         const number=String(row?.number ?? '').trim();
         if(!number)throw Error('Katalognummer fehlt.');
         if(seen.has(number))throw Error(`Katalognummer ${number} doppelt in der Importdatei.`);seen.add(number);
         const values={number,group:row.group,title:row.title,text:row.text,unit:row.unit,minutes:row.minutes,material:row.material,equipment:row.equipment,source:label,notes:row.notes ?? source.note ?? ''};
         const existing=staged.list('services').find(r=>r.data.number===number);
-        if(existing)updated++;else created++;
-        return staged.save('services',values,{id:existing?.id,status:'Freigegeben',owner:source.owner || 'Lokaler Testanwender'});
+        if(existing){skipped++;return [];}
+        created++;
+        return [staged.save('services',values,{status:'Freigegeben',owner:source.owner || 'Lokaler Testanwender'})];
       });
-      return this.transaction(`Leistungskatalog ${label} eingespielt (${created} neu, ${updated} aktualisiert)`,'services',null,d=>{
+      return this.transaction(`Leistungskatalog ${label} eingespielt (${created} neu, ${skipped} unverändert)`,'services',null,d=>{
         for(const record of imported){const i=d.records.findIndex(r=>r.id===record.id);if(i<0)d.records.push(record);else d.records[i]=record;}
-        return {created,updated,total:imported.length};
+        return {created,updated:0,skipped,total:rows.length};
       });
     }
     restore(text) {
