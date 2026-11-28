@@ -8,7 +8,7 @@ Stand: 28.11.2026 · Quelle: `Dach_Kalkulationspreisliste_Aktuell_V8.pdf` vom 11
 - Leistungskatalog um die Felder Katalognummer, Leistungsbereich und Geräte/Zusatzkosten je Einheit erweitert. Katalognummern sind eindeutig; der Katalog ist nach Nummer sortiert.
 
 ## Bedienung
-- Leistungen → „Preisliste V8 einspielen“: alles oder nichts. Gleiche Katalognummer wird aktualisiert, eigene Bausteine bleiben. Nur Administrator oder Bauleitung (Freigabeberechtigte); Verantwortlicher wird vom Server gesetzt.
+- Leistungen → „Preisliste V8 einspielen“: alles oder nichts. Vorhandene Katalognummern werden übersprungen; auch manuelle Preis-/Zeitwertänderungen, Quellen und Freigaben bleiben erhalten. Nur fehlende Nummern werden ergänzt. Preisänderungen erfordern einen getrennten Prüf- und Freigabevorgang. Nur Administrator oder Bauleitung (Freigabeberechtigte); Verantwortlicher wird vom Server gesetzt.
 - „V8-Kalkulationsbasis übernehmen“ setzt 57,53 €/h, AGK 0 %, W+G 10 %. Dann gleicht der EP im Katalog dem EP der PDF (Rundung höchstens 1 Cent).
 - Katalogtabelle mit Suche (mehrere Wörter, z. B. „fallrohr kupfer“), EP aktuell und V8-Referenz-EP.
 - „Ins LV“: Öffnet im gewählten Projekt eine neue LV-Position, vorbelegt mit Text, Einheit, Gliederung, Minuten, Material und Zusatz. Menge und Positionsnummer prüfen, dann speichern.
