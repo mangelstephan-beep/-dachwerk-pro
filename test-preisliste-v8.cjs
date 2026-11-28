@@ -34,10 +34,15 @@ const v8=require('./preisliste-v8.js');
   for(const r of catalog)assert(Math.abs(db.serviceEp(r).ep-v8.rows.find(x=>x.number===r.data.number).ep)<=0.011,r.data.number);
   assert.equal(db.serviceEp(pye).ep,19.99);
 
-  // Erneutes Einspielen aktualisiert, statt zu verdoppeln; eigene Änderungen an anderen Nummern bleiben.
+  // Wiederimport ergänzt nur fehlende Nummern und erhält auch geänderte Werte an derselben Nummer.
   const own=await run(admin,'save',['services',{number:'9000.0010',title:'Eigener Baustein',text:'Sonderleistung',unit:'Stk.',minutes:60,material:5}]);
   await run(admin,'importServices',[rows,source]);
-  db=model();assert.deepEqual(db.importServices(rows,source),{created:0,updated:93,total:93});assert.equal(db.list('services').length,94);assert(db.get(own.recordId));
+  db=model();assert.deepEqual(db.importServices(rows,source),{created:0,updated:0,skipped:93,total:93});assert.equal(db.list('services').length,94);assert(db.get(own.recordId));
+  // Geänderte EK, Zeitwerte, Quellen und Status werden nicht durch V8 überschrieben.
+  const edited=db.save('services',{...pye.data,material:17,minutes:12,source:'Eigener bestätigter Wert'},{id:pye.id,status:'Prüfung',owner:'Fachprüfung'});
+  db.importServices(rows,source);
+  assert.deepEqual(db.get(pye.id),edited);
+  // Serverbestand für die folgenden Referenztests bleibt unverändert.
   // Doppelte Nummer in der Datei: nichts wird übernommen.
   const before=state.revision;
   await assert.rejects(run(admin,'importServices',[[rows[0],rows[0]],source]),/doppelt/);
@@ -82,7 +87,7 @@ const v8=require('./preisliste-v8.js');
   click('services-v8');await settle();
   assert.equal(main.querySelectorAll('[data-catalog-row]').length,93);
   assert(main.textContent.includes('93 V8-Bausteine im Katalog'));
-  assert(w.document.querySelector('#toast-region').textContent.includes('93 neu, 0 aktualisiert'));
+  assert(w.document.querySelector('#toast-region').textContent.includes('93 neu, 0 unverändert'));
   assert(main.textContent.includes('Entspricht der V8-Referenz'));
   assert(main.textContent.includes('V8: 19,99'));
   const filter=main.querySelector('#dwp-catalog-filter');filter.value='fallrohr kupfer';filter.dispatchEvent(new w.Event('input',{bubbles:true}));
