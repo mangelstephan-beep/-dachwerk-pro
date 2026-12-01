@@ -254,7 +254,7 @@
   function servicesImportPanel(list) {
     const present=list.filter(isV8).length,s=db.data.settings;
     const sameBasis=Number(s.wage)===57.53 && Number(s.agk)===0 && Number(s.profit)===10;
-    return panel('Dach-Kalkulationspreisliste V8',`<p>93 Positionen aus 18 Leistungsbereichen (Stand 11.09.2026): Katalognummer, Kurz- und Langtext, Einheit, Zeitwert, Material-EK und Zusatzkosten. Erneutes Einspielen aktualisiert dieselben Katalognummern; eigene Bausteine bleiben unverändert.</p><p>${present?`<strong>${present} V8-Bausteine im Katalog.</strong>`:'<strong>Noch nicht eingespielt.</strong>'} Kalkulationsbasis aktuell: ${money(s.wage)}/h · AGK ${esc(s.agk)} % · W+G ${esc(s.profit)} %. ${sameBasis?'Entspricht der V8-Referenz.':'V8-Referenz: 57,53 €/h (60 % LG4, 30 % LG5, 10 % LG6, Faktor 2,42), AGK 0 %, W+G 10 %.'}</p><p>Richtwerte: Zeitwerte gegen ZVDH-Zeitwerte (5. Auflage) abgleichen, Material-EK je Projekt auf Rabatt, Fracht, Mindermengen und Verschnitt prüfen.</p><div class="dwp-actions">${btn(present?'Preisliste V8 erneut einspielen':'Preisliste V8 einspielen','services-v8','',true)}${sameBasis?'':btn('V8-Kalkulationsbasis übernehmen','services-v8-basis')}</div>`);
+    return panel('Dach-Kalkulationspreisliste V8',`<p>93 Positionen aus 18 Leistungsbereichen (Stand 11.09.2026): Katalognummer, Kurz- und Langtext, Einheit, Zeitwert, Material-EK und Zusatzkosten. Erneutes Einspielen ergänzt nur fehlende Katalognummern; vorhandene Werte, eigene Bausteine und Freigaben bleiben unverändert.</p><p>${present?`<strong>${present} V8-Bausteine im Katalog.</strong>`:'<strong>Noch nicht eingespielt.</strong>'} Kalkulationsbasis aktuell: ${money(s.wage)}/h · AGK ${esc(s.agk)} % · W+G ${esc(s.profit)} %. ${sameBasis?'Entspricht der V8-Referenz.':'V8-Referenz: 57,53 €/h (60 % LG4, 30 % LG5, 10 % LG6, Faktor 2,42), AGK 0 %, W+G 10 %.'}</p><p>Richtwerte: Zeitwerte gegen ZVDH-Zeitwerte (5. Auflage) abgleichen, Material-EK je Projekt auf Rabatt, Fracht, Mindermengen und Verschnitt prüfen.</p><div class="dwp-actions">${btn(present?'Preisliste V8 erneut einspielen':'Preisliste V8 einspielen','services-v8','',true)}${sameBasis?'':btn('V8-Kalkulationsbasis übernehmen','services-v8-basis')}</div>`);
   }
   function servicesCatalogPanel(list) {
     if(!list.length)return panel('Leistungskatalog','<p>Noch keine Leistungsbausteine. Preisliste V8 einspielen oder oben eigene Bausteine anlegen.</p>');
@@ -1333,10 +1333,10 @@
       if(action==='services-v8') {
         const data=await loadV8();
         const present=db.list('services').filter(isV8).length;
-        if(present && !window.confirm(`${present} V8-Bausteine sind schon vorhanden. Mit den Werten der Preisliste V8 überschreiben? Eigene Änderungen an diesen Katalognummern gehen verloren.`))return;
+        if(present && !window.confirm(`${present} V8-Bausteine sind schon vorhanden. Fehlende Katalognummern ergänzen? Vorhandene Werte und Freigaben bleiben unverändert.`))return;
         target.disabled=true;
-        const known=new Set(db.list('services').map(r=>r.data.number)),updated=data.rows.filter(r=>known.has(r.number)).length;
-        mutate('importServices',[data.rows.map(({ep,...row})=>row),{source:data.source,note:data.note,owner:state.currentUser}],()=>{openModule('services');notice(`Preisliste V8 eingespielt: ${data.rows.length-updated} neu, ${updated} aktualisiert.`);});
+        const known=new Set(db.list('services').map(r=>r.data.number)),skipped=data.rows.filter(r=>known.has(r.number)).length;
+        mutate('importServices',[data.rows.map(({ep,...row})=>row),{source:data.source,note:data.note,owner:state.currentUser}],()=>{openModule('services');notice(`Preisliste V8 eingespielt: ${data.rows.length-skipped} neu, ${skipped} unverändert.`);});
       }
       if(action==='services-v8-basis') {
         if(!window.confirm('Kalkulationslohn 57,53 €/h, AGK 0 % und W+G 10 % als Kalkulationsbasis übernehmen? Das ändert die EP aller nicht freigegebenen LV-Positionen.'))return;
