@@ -93,6 +93,29 @@ assert(fs.readFileSync('lib/access-security.cjs','utf8').includes("if(body.kind=
     async uploadFile(id,file){uploads++;assert.equal(id,'new-beleg');assert.equal(file.name,'neue-datei.pdf');}};
   const root=w.document.querySelector('#register');
   w.DWPRegister.mount({store,root,notify:()=>{},showError:error=>{throw error;},onSaved:()=>{}});
+  const versionButton=root.querySelector('[data-reg-version="source-same"]');
+  assert.equal(versionButton.disabled,false);
+  assert.match(versionButton.closest('tr').textContent,/· V1/);
+  const added=[
+    {...same,id:'valid-revision',data:{...same.data,versionOf:same.id}},
+    {...same,id:'broken-revision',data:{...same.data,versionOf:foreign.id}},
+    {...same,id:'cyclic-revision',data:{...same.data,versionOf:'cyclic-revision'}},
+    {...same,id:'wrong-module',module:'correspondence'},
+    {...same,id:'wrong-module-revision',data:{...same.data,versionOf:'wrong-module'}}
+  ];
+  store.data.records.push(...added);
+  const versionRoot=w.document.createElement('main');
+  w.DWPRegister.mount({store,root:versionRoot});
+  const validButton=versionRoot.querySelector('[data-reg-version="valid-revision"]');
+  assert.equal(validButton.disabled,false);
+  assert.match(validButton.closest('tr').textContent,/· V2/);
+  for(const id of ['broken-revision','cyclic-revision','wrong-module-revision']) {
+    const button=versionRoot.querySelector('[data-reg-version="'+id+'"]');
+    assert.equal(button.disabled,true);
+    assert.match(button.closest('tr').textContent,/Versionsbezug prüfen/);
+    assert(button.closest('tr').querySelector('[data-reg-file]'));
+  }
+  store.data.records.splice(-added.length);
   const form=root.querySelector('#dwp-reg-form');
   root.querySelector('[data-reg-template="source-cross:a1"]').click();
   assert.equal(form.elements.projectId.value,'p1','Destination project unchanged');
