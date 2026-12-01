@@ -154,6 +154,19 @@ assert(fs.readFileSync('lib/access-security.cjs','utf8').includes("if(body.kind=
   assert.equal(values.length,2,'Only project B document should be exported');
   assert.equal(values[1][1],'DWP-2026-37-0002');
   assert.equal(values[1][5],'Projekt B');
+  // Only actual documents in the same project may be predecessors.
+  const beforeInvalid=(await db.read(actor.tenantId)).state.revision;
+  await assert.rejects(save('documents',{...input,versionOf:customer},first),/Vorgängerversion/);
+  await assert.rejects(save('documents',{...input,versionOf:ids[1]},first),/Vorgängerversion/);
+  await assert.rejects(save('documents',{...input,versionOf:'missing-document'},first),/Vorgängerversion/);
+  assert.equal((await db.read(actor.tenantId)).state.revision,beforeInvalid,'Invalid links must not persist');
+  const revisionId=await save('documents',{...input,title:'Zweite Fassung',versionOf:ids[0]},first);
+  const thirdId=await save('documents',{...input,title:'Dritte Fassung',versionOf:revisionId},first);
+  const current=(await db.read(actor.tenantId)).state;
+  assert.equal(current.records.find(r=>r.id===thirdId).data.versionOf,revisionId);
+  const original=current.records.find(r=>r.id===ids[0]);
+  await assert.rejects(execute(db,actor,{method:'save',args:['documents',{...original.data,versionOf:thirdId},{id:original.id}],projectId:first,revision}),/zyklusfreie/);
+  assert.equal((await db.read(actor.tenantId)).state.revision,revision,'Cyclic revisions must not persist');
   console.log('Modul 37: mandantenweit eindeutige Nummern + echter XLSX-Export geprüft');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
