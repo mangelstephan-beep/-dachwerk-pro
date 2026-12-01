@@ -381,6 +381,19 @@
           if(['material','offer'].includes(field.type) && ref.status!=='Freigegeben') throw Error(`${field.label} muss freigegeben sein.`);
         }
       }
+      // A predecessor is a document in the same project, never a generic
+      // record. Walk the chain to prevent cyclic or broken revision links.
+      if(module==='documents' && data.versionOf) {
+        const seen=new Set(before?[before.id]:[]);
+        let predecessor=data.versionOf;
+        while(predecessor) {
+          const ref=this.get(predecessor);
+          if(seen.has(predecessor) || !ref || ref.module!=='documents' || ref.projectId!==projectId)
+            throw Error('Vorgängerversion: nur eine gültige, zyklusfreie Dokumentkette desselben Projekts ist zulässig.');
+          seen.add(predecessor);
+          predecessor=ref.data.versionOf;
+        }
+      }
       validatePricing(module,data);
       if(module==='customers') {
         normalizeCustomer(data);
