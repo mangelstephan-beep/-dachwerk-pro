@@ -329,6 +329,7 @@
     if(mod.id==='pricelists')summary+=priceImportPanel();
     if(mod.id==='payments')summary=dunningPanels()+summary;
     if(mod.id==='incoming')summary+=payablesPanel();
+    if(mod.id==='knowledge')summary=wissenPanel()+summary;
     let integration='';
     const missing={pricelists:'CSV, XLSX, XLS (Excel 2.0 bis 2003) und DATANORM 4 werden mit Spaltenzuordnung, Preisberechnung und verbindlicher Vorschau übernommen. Importierte Preise müssen einzeln freigegeben werden. DATANORM 5 und Geräteabnahme sind noch offen.',correspondence:'Nachrichten werden als Entwurf geführt. Ein Versand- oder Zustellnachweis entsteht erst mit einer eingerichteten Mailanbindung.',documents:'Fotos und PDF können zugeordnet werden. Scannersteuerung und automatische OCR sind noch nicht angeschlossen.',tenders:'Vergaben mit Fundstelle und Frist können erfasst werden. Der automatische Quellenscan ist noch nicht angeschlossen.',acceptance:'Handschriftliche Unterschriften werden mit dem angezeigten Protokollstand gespeichert. Zentrale Originalablage und qualifizierte elektronische Signatur sind nicht angeschlossen.',personnel:'Einsatzzeiträume werden auf Doppelbelegung geprüft. Jeder Benutzer sieht im Kalender nur seine eigenen Einsätze; Administrator und Personal sehen alle. WhatsApp öffnet nur eine vorbereitete Nachricht, einen Zustellnachweis gibt es nicht. Outlook-Kalender, Feiertage und Teilzeitschichten sind noch nicht angebunden. Sensible Lohn-, Steuer- und SV-Stammdaten benötigen geschützte serverseitige Rollen.'};
     if(missing[mod.id]) integration=panel('Funktionsstand',`<p>${esc(missing[mod.id])}</p>`);
@@ -1010,6 +1011,13 @@
     else moduleTrail=[];
     openModule(moduleTrail.at(-1)||'dashboard');
   }
+  // Modul 33: projektübergreifende Regelwerksbibliothek (wissen-bibliothek.js) mit PDF-Merkblättern.
+  function wissenPanel() {
+    const lib=window.DWPWissen?.entries || [];
+    if(!lib.length)return panel('Regelwerksbibliothek','<p>Noch keine Merkblätter hinterlegt.</p>');
+    const taken=e=>db.project() && db.list('knowledge').some(r=>r.data.title===e.title || String(r.data.notes || '').includes(e.pdf));
+    return panel('Regelwerksbibliothek · DWP-Merkblätter',`<p>Geprüfte Merkblätter im DWP-Briefpapier. „Ins Projekt übernehmen“ legt den Hinweis im Wissensregister des gewählten Projekts an.</p>${table(['Regel / Merkblatt','Fassung','Geltungsbereich','Aktion'],lib.map(e=>[`<strong>${esc(e.title)}</strong><small>${esc(e.source)}</small>`,esc(e.edition),esc(e.scope),`<a class="button button-primary" href="${esc(e.pdf)}" target="_blank" rel="noopener">Merkblatt PDF</a>${!db.project()?'':taken(e)?' <span class="status-pill status-green">Im Projekt</span>':btn('Ins Projekt übernehmen','knowledge-adopt',e.id)}`]))}`);
+  }
   function renderModule(id) {
     current=id;editing=null;search='';importPreview=null;excelSource=null;
     const section=id==='register'?'documents':core.definitions[id]?.view || (['help','settings','users','backup'].includes(id)?id:'dashboard');
@@ -1032,6 +1040,7 @@
     if(id==='help')return shell('DachWerk Hilfe',panel('Durchgängiger Ablauf',`<ol><li>Kunde und Projekt anlegen.</li><li>LV erfassen oder CSV importieren, Material und Zeitansätze ergänzen.</li><li>Fachlich prüfen, Verantwortlichen nennen und LV freigeben.</li><li>Angebotsfassung erzeugen; Auftrag mit Angebotsbezug freigeben.</li><li>Aufmaß, Bautagebuch, Mängel, Zeiten und Kosten im gleichen Projekt erfassen.</li><li>Aufmaß freigeben, Rechnung erzeugen und Zahlungen zuordnen.</li><li>Nachkalkulation und Export prüfen.</li></ol><p>Der freie KI-Assistent ist noch nicht angeschlossen. Die Hilfe erläutert den tatsächlichen Funktionsstand.</p>`));
     if(id==='settings')return shell('Einstellungen',settings()+accountingSettings());
     const mod=core.definitions[id];if(!mod)return;
+    if(id==='knowledge' && !db.project())return shell(mod.name,wissenPanel()+panel('Projektbezug für eigene Einträge',`<p>Merkblätter sind ohne Projekt lesbar. Für eigene Einträge oder „Ins Projekt übernehmen“ oben ein Projekt auswählen.</p>`));
     if(mod.scope==='project' && !db.project())return shell(mod.name,panel('Projektbezug erforderlich',`<p>Bitte zuerst einen Kunden und ein Projekt anlegen. Danach das Projekt oben auswählen.</p>`));
     if(!special.has(id))return records(mod);
     let body='';
@@ -1220,6 +1229,7 @@
       if(action==='cancel'){state.unsavedChanges=false;openModule(current);}
       if(action==='issue'){const fields=main.querySelector(id==='offers'?'#dwp-offer-terms':'#dwp-invoice-options');const selectedPositionIds=id==='offers'?[...main.querySelectorAll('[data-offer-position]:checked')].map(el=>el.value):undefined;mutate('issue',[id,{owner:state.currentUser,...(selectedPositionIds?{selectedPositionIds}:{}),...(fields?Object.fromEntries([...fields.querySelectorAll('[name]')].map(el=>[el.name,el.value])):{})}],()=>{state.unsavedChanges=false;notice('Dokumentfassung gespeichert.');openModule(id);});}
       if(action==='print')printRecord(db.get(id));
+      if(action==='knowledge-adopt'){const e=window.DWPWissen?.find(id);if(!e)throw Error('Merkblatt nicht gefunden.');if(!db.project())throw Error('Bitte zuerst ein Projekt auswählen.');if(db.list('knowledge').some(r=>r.data.title===e.title || String(r.data.notes || '').includes(e.pdf)))throw Error('Dieses Merkblatt ist im Projekt bereits vorhanden.');mutate('save',['knowledge',window.DWPWissen.record(e),{status:'Freigegeben',owner:state.currentUser}],()=>{notice('Merkblatt ins Wissensregister des Projekts übernommen.');openModule('knowledge');});}
       if(action==='demand-purchase'){mutate('createPurchase',[id,{owner:state.currentUser}],()=>{notice('Bestellentwurf aus dem offenen Bedarf angelegt.');openModule('purchase');});}
       if(action==='use-quote'){const [supplierId,quoteId]=id.split('/');mutate('useQuote',[supplierId,quoteId,state.currentUser],()=>{notice('Preisquelle freigegeben und Artikelhistorie aktualisiert.');openModule(current);});}
       if(action==='backup-create'){target.disabled=true;const r=await window.DWPRemote.backups({action:'create'});backupList=r.backups;renderBackup();notice(`Sicherung vom ${core.backupFormat.label(r.created.createdAt)} angelegt.`);return;}
