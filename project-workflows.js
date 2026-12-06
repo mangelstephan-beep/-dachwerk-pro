@@ -2,7 +2,7 @@
   'use strict';
   const core=window.DWPProject, main=document.querySelector('#main-content');
   let db, current='dashboard', editing=null, search='', signatureStrokes=[], importPreview=null, excelSource=null, selectionKey=null, importRead=null;
-  let priceSource=null, pricePreview=null, priceReadToken=0, lvPrefill=null;
+  let priceSource=null, pricePreview=null, priceReadToken=0, lvPrefill=null, knowledgePrefill=null;
   let moduleTrail=[], renderingModule=false, subpage=false;
   const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
   const money=v=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(v||0);
@@ -216,8 +216,9 @@
   }
 
   function recordForm(mod) {
-    const r=editing?db.get(editing):null, values=r?.pendingPrice?.data || r?.data || (mod.id==='lv' && lvPrefill?{...defaults('lv'),...lvPrefill}:defaults(mod.id));
+    const r=editing?db.get(editing):null, values=r?.pendingPrice?.data || r?.data || (mod.id==='lv' && lvPrefill?{...defaults('lv'),...lvPrefill}:mod.id==='knowledge' && knowledgePrefill?{...defaults('knowledge'),...knowledgePrefill}:defaults(mod.id));
     if(mod.id==='lv')lvPrefill=null;
+    if(mod.id==='knowledge')knowledgePrefill=null;
     const priceReview=mod.id==='materials' && r?.pendingPrice?`<div class="field-span dwp-panel"><p>Bisheriger Preis: <strong>${money(r.data.price)} / ${esc(r.data.unit)}</strong>. Importvorschlag: <strong>${money(values.price)} / ${esc(values.unit)}</strong>.</p><label><input type="checkbox" name="approveImportedPrice"> Ich habe den Importpreis und meine Änderungen geprüft und bestätige die Übernahme bei Status „Freigegeben“.</label></div>`:'';
     const fields=mod.fields.map(f=>{
       const material=f.key.match(/^materialName([1-4])$/);
@@ -296,6 +297,42 @@
     };
     return panel('Hierarchischer LV-Baum',`<p>Bis zu fünf aufklappbare Titelstufen. Die Zwischensumme einer Gruppe enthält ihre Untergruppen bereits; sie wird nicht erneut zum Gesamtbetrag addiert. Bedarfs- und Alternativpositionen erscheinen zur Prüfung, jedoch nicht in den Grundsummen.</p>${tree.length?`<ul class="dwp-lv-branches" aria-label="LV-Titelhierarchie">${tree.map(renderNode).join('')}</ul>`:'<p>Für dieses Projekt sind noch keine LV-Positionen vorhanden.</p>'}`);
   }
+  // ---- Modul 33: Normen- und Regelwerksregister (nur Metadaten, keine Normtexte) ----
+  const normData=()=>window.DWPNormenregister;
+  const normStatusClass=n=>!n.belegt?'status-amber':/Entwurf|Überarbeitung|Novelle|Neufassung|abgleichen|Abgleich/i.test(n.status)?'status-amber':'status-green';
+  const normDate=v=>{const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?`${m[3]}.${m[2]}.${m[1]}`:String(v||'');};
+  function normOutdated(list) {
+    const data=normData();if(!data)return [];
+    const hits=[];
+    for(const r of list){
+      const text=[r.data.title,r.data.source,r.data.edition].join(' ');
+      for(const n of data.rows){
+        if(!n.belegt || !/^\d{4}-\d{2}$/.test(n.ausgabe))continue;
+        const key=n.kennung.split(' ').slice(0,2).join(' ');
+        if(!new RegExp('(^|[^0-9A-Za-z])'+key.replace(/[.*+?^${}()|[\]\\/]/g,'\\$&')+'(?![0-9])').test(text))continue;
+        const edition=String(r.data.edition || '');
+        const old=(edition.match(/\b(19|20)\d{2}-\d{2}\b/g) || []).filter(e=>e!==n.ausgabe);
+        if(old.length && !edition.includes(n.ausgabe))hits.push({record:r,norm:n,found:old.join(', ')});
+      }
+    }
+    return hits;
+  }
+  function knowledgeRegisterPanel(list) {
+    const data=normData();
+    if(!data)return panel('Normen- und Regelwerksregister','<p>Register konnte nicht geladen werden. Seite neu laden.</p>');
+    const open=data.rows.filter(n=>!n.belegt).length,changing=data.rows.filter(n=>n.belegt && normStatusClass(n)==='status-amber').length;
+    const groups=data.gruppen.map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join('');
+    const rows=data.rows.map(n=>`<tr data-norm-row data-norm-group="${esc(n.gruppe)}" data-norm-search="${esc([n.kennung,n.titel,n.gruppe,n.status,n.hinweis,n.merkblatt?'Merkblatt PDF':''].join(' ').toLocaleLowerCase('de'))}"><td><strong>${esc(n.kennung)}</strong><small>${esc(n.titel)}</small></td><td>${esc(n.ausgabe || '–')}${n.ersetzt?`<small>ersetzt ${esc(n.ersetzt)}</small>`:''}</td><td><span class="status-pill ${normStatusClass(n)}">${esc(n.belegt?n.status:'Ausgabe prüfen')}</span>${n.hinweis?`<small>${esc(n.hinweis)}</small>`:''}</td><td>${n.quelle?`<a href="${esc(n.quelle)}" target="_blank" rel="noopener">${esc(n.quelleName || 'Quelle')}</a>`:'–'}${n.merkblatt?`<a class="dwp-norm-merkblatt" href="${esc(n.merkblatt)}" target="_blank" rel="noopener">DWP-Merkblatt (PDF)</a>`:''}<small>geprüft ${esc(normDate(n.geprueft))} · ${esc(n.bezug)}</small></td><td>${btn('Ins Projekt','norm-project',n.id)}</td></tr>`).join('');
+    const outdated=normOutdated(list);
+    const warn=outdated.length?`<div class="dwp-panel"><p><strong>${outdated.length} Projektverweis${outdated.length===1?'':'e'} mit älterer Fassung:</strong></p><ul>${outdated.map(h=>`<li>${esc(h.record.data.title || h.norm.kennung)}: erfasst ${esc(h.found)}, aktuell ${esc(h.norm.kennung)} Ausgabe ${esc(h.norm.ausgabe)} ${btn('Bearbeiten','edit',h.record.id)}</li>`).join('')}</ul><p>Ältere Fassung kann vertraglich vereinbart sein – fachlich entscheiden, nicht automatisch ändern.</p></div>`:'';
+    return panel('Normen- und Regelwerksregister',`<p>${data.rows.length} Normen, Fachregeln und Vorschriften für Dach, Abdichtung, Klempner, VOB, Energie, Arbeitsschutz und Baurecht · Registerstand ${esc(normDate(data.geprueft))} · ${data.rows.length-open} Ausgaben belegt · ${open} noch zu bestätigen · ${changing} mit laufender Änderung.</p><p>Nur Kennung, Ausgabe, Status und eigene Kurzhinweise – keine Normtexte. Volltexte über DIN Media, ZVDH-Regelwerk oder Herausgeber. Der Monatscheck schlägt Aktualisierungen vor; übernommen wird erst nach Freigabe.</p>${warn}<div class="quick-form"><div><label>Register durchsuchen<input id="dwp-norm-filter" type="search" placeholder="z. B. 18531, Asbest, VOB, Entwurf" autocomplete="off"></label></div><div><label>Bereich<select id="dwp-norm-group"><option value="">Alle Bereiche</option>${groups}</select></label></div></div><p id="dwp-norm-feedback" aria-live="polite"></p><div class="table-wrap"><table><thead><tr><th>Regel</th><th>Ausgabe</th><th>Status / Hinweis</th><th>Fundstelle</th><th>Aktion</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+  }
+  function filterNorms() {
+    const term=(main.querySelector('#dwp-norm-filter')?.value || '').trim().toLocaleLowerCase('de'),group=main.querySelector('#dwp-norm-group')?.value || '';
+    const rows=[...main.querySelectorAll('[data-norm-row]')],words=term.split(/\s+/).filter(Boolean);let matches=0;
+    rows.forEach(row=>{const visible=(!group || row.dataset.normGroup===group) && words.every(w=>row.dataset.normSearch.includes(w));row.hidden=!visible;if(visible)matches++;});
+    const feedback=main.querySelector('#dwp-norm-feedback');if(feedback)feedback.textContent=term || group?`${matches} von ${rows.length} Einträgen.`:'';
+  }
   function records(mod) {
     const list=core.sortRecords(mod.id,db.list(mod.id));
     const rows=list.map(r=>[
@@ -329,11 +366,11 @@
     if(mod.id==='pricelists')summary+=priceImportPanel();
     if(mod.id==='payments')summary=dunningPanels()+summary;
     if(mod.id==='incoming')summary+=payablesPanel();
-    if(mod.id==='knowledge')summary=wissenPanel()+summary;
     let integration='';
     const missing={pricelists:'CSV, XLSX, XLS (Excel 2.0 bis 2003) und DATANORM 4 werden mit Spaltenzuordnung, Preisberechnung und verbindlicher Vorschau übernommen. Importierte Preise müssen einzeln freigegeben werden. DATANORM 5 und Geräteabnahme sind noch offen.',correspondence:'Nachrichten werden als Entwurf geführt. Ein Versand- oder Zustellnachweis entsteht erst mit einer eingerichteten Mailanbindung.',documents:'Fotos und PDF können zugeordnet werden. Scannersteuerung und automatische OCR sind noch nicht angeschlossen.',tenders:'Vergaben mit Fundstelle und Frist können erfasst werden. Der automatische Quellenscan ist noch nicht angeschlossen.',acceptance:'Handschriftliche Unterschriften werden mit dem angezeigten Protokollstand gespeichert. Zentrale Originalablage und qualifizierte elektronische Signatur sind nicht angeschlossen.',personnel:'Einsatzzeiträume werden auf Doppelbelegung geprüft. Jeder Benutzer sieht im Kalender nur seine eigenen Einsätze; Administrator und Personal sehen alle. WhatsApp öffnet nur eine vorbereitete Nachricht, einen Zustellnachweis gibt es nicht. Outlook-Kalender, Feiertage und Teilzeitschichten sind noch nicht angebunden. Sensible Lohn-, Steuer- und SV-Stammdaten benötigen geschützte serverseitige Rollen.'};
     if(missing[mod.id]) integration=panel('Funktionsstand',`<p>${esc(missing[mod.id])}</p>`);
     if(mod.id==='services'){integration=servicesImportPanel(list);summary=servicesCatalogPanel(list);}
+    if(mod.id==='knowledge')summary=knowledgeRegisterPanel(list)+summary;
     const attachments=list.flatMap(r=>(r.attachments || []).map(a=>`<li>${esc(names(r.id))} · ${esc(a.name)} ${btn('Öffnen','file',`${r.id}/${a.id}`)}</li>`));
     shell(mod.name,`${integration}${mod.id==='personnel'?calendarPanel()+feedPanel():''}${recordForm(mod)}${mod.id==='services'?'':panel('Gespeicherte Vorgänge',table(['Vorgang','Status','Verantwortlich','Frist','Aktionen'],rows))}${summary}${attachments.length?panel('Zugeordnete Dateien',`<ul>${attachments.join('')}</ul>`):''}`);
   }
@@ -1011,13 +1048,6 @@
     else moduleTrail=[];
     openModule(moduleTrail.at(-1)||'dashboard');
   }
-  // Modul 33: projektübergreifende Regelwerksbibliothek (wissen-bibliothek.js) mit PDF-Merkblättern.
-  function wissenPanel() {
-    const lib=window.DWPWissen?.entries || [];
-    if(!lib.length)return panel('Regelwerksbibliothek','<p>Noch keine Merkblätter hinterlegt.</p>');
-    const taken=e=>db.project() && db.list('knowledge').some(r=>r.data.title===e.title || String(r.data.notes || '').includes(e.pdf));
-    return panel('Regelwerksbibliothek · DWP-Merkblätter',`<p>Geprüfte Merkblätter im DWP-Briefpapier. „Ins Projekt übernehmen“ legt den Hinweis im Wissensregister des gewählten Projekts an.</p>${table(['Regel / Merkblatt','Fassung','Geltungsbereich','Aktion'],lib.map(e=>[`<strong>${esc(e.title)}</strong><small>${esc(e.source)}</small>`,esc(e.edition),esc(e.scope),`<a class="button button-primary" href="${esc(e.pdf)}" target="_blank" rel="noopener">Merkblatt PDF</a>${!db.project()?'':taken(e)?' <span class="status-pill status-green">Im Projekt</span>':btn('Ins Projekt übernehmen','knowledge-adopt',e.id)}`]))}`);
-  }
   function renderModule(id) {
     current=id;editing=null;search='';importPreview=null;excelSource=null;
     const section=id==='register'?'documents':core.definitions[id]?.view || (['help','settings','users','backup'].includes(id)?id:'dashboard');
@@ -1040,7 +1070,7 @@
     if(id==='help')return shell('DachWerk Hilfe',panel('Durchgängiger Ablauf',`<ol><li>Kunde und Projekt anlegen.</li><li>LV erfassen oder CSV importieren, Material und Zeitansätze ergänzen.</li><li>Fachlich prüfen, Verantwortlichen nennen und LV freigeben.</li><li>Angebotsfassung erzeugen; Auftrag mit Angebotsbezug freigeben.</li><li>Aufmaß, Bautagebuch, Mängel, Zeiten und Kosten im gleichen Projekt erfassen.</li><li>Aufmaß freigeben, Rechnung erzeugen und Zahlungen zuordnen.</li><li>Nachkalkulation und Export prüfen.</li></ol><p>Der freie KI-Assistent ist noch nicht angeschlossen. Die Hilfe erläutert den tatsächlichen Funktionsstand.</p>`));
     if(id==='settings')return shell('Einstellungen',settings()+accountingSettings());
     const mod=core.definitions[id];if(!mod)return;
-    if(id==='knowledge' && !db.project())return shell(mod.name,wissenPanel()+panel('Projektbezug für eigene Einträge',`<p>Merkblätter sind ohne Projekt lesbar. Für eigene Einträge oder „Ins Projekt übernehmen“ oben ein Projekt auswählen.</p>`));
+    if(id==='knowledge' && !db.project())return shell(mod.name,knowledgeRegisterPanel([])+panel('Projektbezug für eigene Einträge',`<p>Register und Merkblätter sind ohne Projekt lesbar. Für eigene Einträge oder „Ins Projekt“ oben ein Projekt auswählen.</p>`));
     if(mod.scope==='project' && !db.project())return shell(mod.name,panel('Projektbezug erforderlich',`<p>Bitte zuerst einen Kunden und ein Projekt anlegen. Danach das Projekt oben auswählen.</p>`));
     if(!special.has(id))return records(mod);
     let body='';
@@ -1229,7 +1259,6 @@
       if(action==='cancel'){state.unsavedChanges=false;openModule(current);}
       if(action==='issue'){const fields=main.querySelector(id==='offers'?'#dwp-offer-terms':'#dwp-invoice-options');const selectedPositionIds=id==='offers'?[...main.querySelectorAll('[data-offer-position]:checked')].map(el=>el.value):undefined;mutate('issue',[id,{owner:state.currentUser,...(selectedPositionIds?{selectedPositionIds}:{}),...(fields?Object.fromEntries([...fields.querySelectorAll('[name]')].map(el=>[el.name,el.value])):{})}],()=>{state.unsavedChanges=false;notice('Dokumentfassung gespeichert.');openModule(id);});}
       if(action==='print')printRecord(db.get(id));
-      if(action==='knowledge-adopt'){const e=window.DWPWissen?.find(id);if(!e)throw Error('Merkblatt nicht gefunden.');if(!db.project())throw Error('Bitte zuerst ein Projekt auswählen.');if(db.list('knowledge').some(r=>r.data.title===e.title || String(r.data.notes || '').includes(e.pdf)))throw Error('Dieses Merkblatt ist im Projekt bereits vorhanden.');mutate('save',['knowledge',window.DWPWissen.record(e),{status:'Freigegeben',owner:state.currentUser}],()=>{notice('Merkblatt ins Wissensregister des Projekts übernommen.');openModule('knowledge');});}
       if(action==='demand-purchase'){mutate('createPurchase',[id,{owner:state.currentUser}],()=>{notice('Bestellentwurf aus dem offenen Bedarf angelegt.');openModule('purchase');});}
       if(action==='use-quote'){const [supplierId,quoteId]=id.split('/');mutate('useQuote',[supplierId,quoteId,state.currentUser],()=>{notice('Preisquelle freigegeben und Artikelhistorie aktualisiert.');openModule(current);});}
       if(action==='backup-create'){target.disabled=true;const r=await window.DWPRemote.backups({action:'create'});backupList=r.backups;renderBackup();notice(`Sicherung vom ${core.backupFormat.label(r.created.createdAt)} angelegt.`);return;}
@@ -1340,6 +1369,17 @@
         notice('Baustein vorbelegt. Menge und Positionsnummer prüfen, dann speichern.');
       }
       if(action==='catalog-apply')applyCatalog();
+      if(action==='norm-project') {
+        const n=normData()?.rows.find(x=>x.id===id);
+        if(!n)throw Error('Registereintrag nicht gefunden.');
+        if(!db.project())throw Error('Bitte zuerst oben ein Projekt auswählen.');
+        if(state.unsavedChanges&&!confirm('Ungespeicherte Eingaben verwerfen?'))return;
+        knowledgePrefill={title:`${n.kennung} – ${n.titel}`,source:n.kennung+(n.quelle?` · ${n.quelleName}: ${n.quelle}`:''),edition:n.ausgabe || 'Ausgabe prüfen',scope:n.gruppe,notes:[n.belegt?n.status:'Ausgabe vor Verwendung bestätigen',n.hinweis,n.merkblatt?`DWP-Merkblatt: ${n.merkblatt}`:'',`Register ${normDate(n.geprueft)}`].filter(Boolean).join(' · ')};
+        editing=null;state.unsavedChanges=false;openModule('knowledge');
+        const form=main.querySelector('#dwp-record');state.unsavedChanges=true;
+        form?.scrollIntoView({block:'start'});form?.elements.conclusion?.focus({preventScroll:true});
+        notice('Regel vorbelegt. Projektbezogenen Hinweis ergänzen, dann speichern.');
+      }
       if(action==='services-v8') {
         const data=await loadV8();
         const present=db.list('services').filter(isV8).length;
@@ -1405,6 +1445,7 @@
       if(message)message.textContent=matches?term?`${matches} von ${rows.length} Projekten gefunden.`:'':window.DWPRemote?.active?'Kein Projekt gefunden. Bitte „Projekte neu laden“ wählen. Wenn es weiter fehlt, Mandant und Projektfreigabe prüfen.':'Kein Projekt in diesem Bestand gefunden.';
       return;
     }
+    if(event.target.id==='dwp-norm-filter'){filterNorms();return;}
     if(event.target.id==='dwp-catalog-filter'){
       const term=event.target.value.trim().toLocaleLowerCase('de'),rows=[...main.querySelectorAll('[data-catalog-row]')];
       const words=term.split(/\s+/).filter(Boolean);let matches=0;
@@ -1429,6 +1470,7 @@
     readDatanormFiles(dropped);
   });
   main.addEventListener('change',async event=>{
+    if(event.target.id==='dwp-norm-group'){filterNorms();return;}
     try {
       const upload=event.target.closest('[data-letterhead-upload]');
       if(upload?.files?.[0]){const key=upload.dataset.letterheadUpload,dataUrl=await letterheadImage(upload.files[0],key);mutate('letterhead',[{[key]:dataUrl}],()=>{notice(key==='seal'?'Siegel gespeichert.':'Unterschrift gespeichert.');openModule(current);});return;}
