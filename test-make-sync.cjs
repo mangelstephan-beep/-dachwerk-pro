@@ -112,9 +112,16 @@ function fakeFetch(){const calls=[];const f=async(url,init)=>{calls.push({url,bo
     r=response();await cron({headers:{'user-agent':'vercel-cron/1.0'}},r);
     assert.equal(r.statusCode,200,JSON.stringify(r.body));
     const cronEvents=hook.calls.slice(before).map(c=>c.body);
-    assert.deepEqual(cronEvents.map(e=>e.fileName.replace(/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}/,'X')),['DachWerkPro_DATEV_Buchungen_2026-11-01_2026-11-30.csv','DachWerkPro_Buchungsjournal_2026-11-01_2026-11-30.csv','DWP_Sicherung_X.json']);
+    assert.deepEqual(cronEvents.map(e=>e.fileName.replace(/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}/,'X')),['DachWerkPro_DATEV_Buchungen_2026-11-01_2026-11-30.csv','DachWerkPro_Buchungsjournal_2026-11-01_2026-11-30.csv','DachWerkPro_Protokoll_2026-11.csv','DachWerkPro_Protokoll_2026-12.csv','DWP_Sicherung_X.json']);
+    assert(cronEvents.slice(2,4).every(e=>e.path==='/DWP/05_Protokoll' && e.overwrite===true && e.mime==='text/csv'),'Protokoll nach 05_Protokoll');
     assert(cronEvents.slice(0,2).every(e=>e.path==='/DWP/03_Buchhaltung/DATEV-Export'));
-    assert.deepEqual(r.body.dropbox,['Buchhaltung: übertragen','Sicherung: übertragen']);
+    assert.deepEqual(r.body.dropbox,['Buchhaltung: übertragen','Protokoll Vormonat: übertragen','Protokoll: übertragen','Sicherung: übertragen']);
+    // Protokoll des Vormonats: Excel-CSV mit Kopfzeile, anklickbarem Link und den Änderungen aus dem Projektbestand.
+    { const pr=await get(cronEvents[2].url);assert.equal(pr.statusCode,200);assert.equal(pr.headers['content-type'],'text/csv; charset=utf-8');
+      assert(pr.body.startsWith('\uFEFF"Datum";"Uhrzeit";"Benutzer"'),'Protokollkopf');assert.equal(pr.body.split('\r\n').filter(Boolean).length,1,'November enthält keine Änderungen dieses Testlaufs');
+      const all=await get('https://dachwerk.test/api/make-file?token='+encodeURIComponent(sync.sign({t:'company',k:'protocol',from:'2000-01-01',to:'2100-12-31'},SECRET)));
+      assert.equal(all.statusCode,200);assert.match(all.body,/"Stephan Mangel";"Angelegt";"Projekte und Kostenstellen";"Tittmoning"/);assert.match(all.body,/=HYPERLINK\(""https:\/\/dachwerk\.test\/\?start=app&module=/);
+      assert(events.some(e=>e.type==='make_export' && /Änderungsprotokoll 2026-11-01 bis 2026-11-30/.test(e.outcome)),'Protokollabruf wird vermerkt'); }
     r=await get(cronEvents[0].url);assert.equal(r.statusCode,200);assert(r.body.startsWith('﻿"Umsatz (ohne Soll/Haben-Kz)"'),'DATEV-Kopf wie Modul 30');
     const raw=JSON.stringify((await repo.read('company')).state);
     assert.equal(r.body,sync.accountingCsv(new Store({getItem:()=>raw,setItem(){}}),'datev',{from:'2026-11-01',to:'2026-11-30'}));
@@ -123,7 +130,8 @@ function fakeFetch(){const calls=[];const f=async(url,init)=>{calls.push({url,bo
     const before2=hook.calls.length;
     const cron2=cronApi.createHandler({db:async()=>({query:async(s)=>s.includes('dwp_project_state')?[{tenant_id:'company'}]:[]}),repository:()=>repo,backupStore:()=>store,sendMail:async()=>{},now:()=>new Date('2099-12-02T05:15:00Z'),env,makeSync:e=>sync.createSync({env:e,fetchImpl:hook})});
     r=response();await cron2({headers:{'user-agent':'vercel-cron/1.0'}},r);
-    assert.deepEqual(hook.calls.slice(before2).map(c=>c.body.path),['/DWP/04_Sicherungen']);
+    assert.deepEqual(hook.calls.slice(before2).map(c=>c.body.path),['/DWP/05_Protokoll','/DWP/04_Sicherungen']);
+    assert.equal(hook.calls.at(-2).body.fileName,'DachWerkPro_Protokoll_2099-12.csv');
     console.log('make-sync ok');
   }finally{process.env.DWP_OWNER_USER_ID=oldOwner;await pg.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

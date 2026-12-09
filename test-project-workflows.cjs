@@ -48,7 +48,7 @@ assert.equal(query('h1').textContent,'Gemeinsamer Projektworkflow');
 query('[data-dwp="open"][data-id="access"]').click();
 assert.equal(query('h1').textContent,'Zugriff und Modulnutzung');
 query('[data-dwp="open"][data-id="audit"]').click();
-assert.equal(query('h1').textContent,'Projektlogbuch');
+assert.equal(query('h1').textContent,'Änderungsprotokoll');
 query('[data-dwp="open"][data-id="dashboard"]').click();
 assert.equal(query('h1').textContent,'Alle Arbeitsmodule');
 query('#dwp-module-search').value='Aufmaß';query('#dwp-module-search').dispatchEvent(new w.Event('input',{bubbles:true}));
