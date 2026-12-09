@@ -28,9 +28,15 @@
     return result.sort((a,b)=>b.date.localeCompare(a.date)||b.record.id.localeCompare(a.record.id));
   }
   function version(row,byRecord) {
-    let v=1,seen=new Set([row.recordId]),parent=row.versionOf;
-    while(parent && !seen.has(parent) && byRecord.has(parent) && byRecord.get(parent).projectId===row.projectId){
-      v++;seen.add(parent);parent=byRecord.get(parent).data?.versionOf;
+    if(row.sourceModule!=='documents')return 1;
+    let v=1,parent=row.versionOf;
+    const seen=new Set([row.recordId]);
+    while(parent) {
+      const record=byRecord.get(parent);
+      if(seen.has(parent) || record?.module!=='documents' || record.projectId!==row.projectId)return null;
+      v++;
+      seen.add(parent);
+      parent=record.data?.versionOf;
     }
     return v;
   }
@@ -88,15 +94,18 @@
         (!status.value||(status.value==='file'?Boolean(r.fileId):!r.fileId))&&(!needle||[r.documentNumber,r.description,r.commission,r.projectName,r.recipient,r.editor,r.fileName].some(s=>String(s).toLocaleLowerCase('de').includes(needle))));
       filtered.sort((a,b)=>(String(a[sort]).localeCompare(String(b[sort]),'de',{numeric:true}) || a.id.localeCompare(b.id))*(desc?-1:1));
       $('dwp-reg-count').textContent=filtered.length+' von '+all.length+' Dokumenteinträgen';
-      tbody.innerHTML=filtered.length?filtered.map(r=>`<tr ${r.fileId?`data-reg-row="${esc(r.id)}" tabindex="0" title="Originaldatei öffnen"`:''}>
+      tbody.innerHTML=filtered.length?filtered.map(r=>{
+        const revision=version(r,byRecord);
+        return `<tr ${r.fileId?`data-reg-row="${esc(r.id)}" tabindex="0" title="Originaldatei öffnen"`:''}>
         <td>${esc(r.date)}</td><td><strong>${esc(r.documentNumber)}</strong></td><td>${esc(r.category)}</td>
         <td>${esc(r.description)}<small>${esc(r.commission)}</small></td><td>${esc(r.projectName)}</td>
         <td>${esc(r.recipient)}<small>${esc(r.editor)}</small></td>
-        <td>${esc(r.status)} · V${version(r,byRecord)}</td>
+        <td>${esc(r.status)} · ${revision===null?'Versionsbezug prüfen':'V'+revision}</td>
         <td>${r.fileId?`<button type="button" class="button button-secondary" data-reg-file="${esc(r.id)}">${esc(r.fileName||'Öffnen')}</button>`:'<span>Kein Original</span>'}
-        ${r.sourceModule==='documents'?r.fileId?`<button type="button" class="button button-secondary" data-reg-version="${esc(r.recordId)}">Neue Version</button>`:`<button type="button" class="button button-secondary" data-reg-retry="${esc(r.recordId)}">Datei nachreichen</button>`:''}
+        ${r.sourceModule==='documents'?r.fileId?`<button type="button" class="button button-secondary" data-reg-version="${esc(r.recordId)}" ${revision===null?'disabled':''}>Neue Version</button>`:`<button type="button" class="button button-secondary" data-reg-retry="${esc(r.recordId)}">Datei nachreichen</button>`:''}
         <button type="button" class="button button-secondary" data-reg-template="${esc(r.id)}">Als Vorlage</button></td>
-      </tr>`).join(''):'<tr><td colspan="8">Keine passenden Einträge.</td></tr>';
+      </tr>`;
+      }).join(''):'<tr><td colspan="8">Keine passenden Einträge.</td></tr>';
     }
     [search,proj,cat,status].forEach(el=>el.addEventListener('input',draw));
     root.querySelectorAll('[data-reg-sort]').forEach(el=>el.addEventListener('click',()=>{if(sort===el.dataset.regSort)desc=!desc;else {sort=el.dataset.regSort;desc=sort==='date';}draw();}));
