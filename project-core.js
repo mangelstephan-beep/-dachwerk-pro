@@ -1650,7 +1650,88 @@
     chars.forEach((c,i)=>{const code=c.codePointAt(0);out[i]=CP1252_EXTRA[c] ?? (code<0x80 || (code>=0xa0 && code<=0xff)?code:0x3f);});
     return out;
   }
-  const api={ACCOUNTS,ACCOUNT_LABELS,DUNNING_LEVELS,BASE_RATES,OUTGOING_KINDS,PAYMENT_KINDS,COST_KINDS,datevExtf,cp1252,lateInterest,addDays,germanDate,Store,modules,definitions,statuses,stages,num,round,empty,capacity,berlinDay,backupFormat,holidays,holidaysBetween,holidayStates,bfwTransferRows,supplierQuotePrice,customerAddressLines,nextCustomerNumber,projectDefaultsFromCustomer,sortRecords};
+  // Änderungsprotokoll: eine Zeile je fachlicher Änderung mit Benutzer, Projekt, Vorgang, Feldänderungen
+  // (vorher → nachher) und Direktlink. Gleiche Logik für Logbuch, Excel-Export und Dropbox-Ablage.
+  const PROTOCOL_HEADERS=['Datum','Uhrzeit','Benutzer','Aktion','Bereich','Projekt','Vorgang','Änderungen','Link'];
+  const PROTOCOL_SKIP=new Set(['Projekt ausgewählt']);
+  const berlinParts=at=>{
+    const d=new Date(at);if(Number.isNaN(d.getTime()))return {day:'',time:''};
+    const p=Object.fromEntries(new Intl.DateTimeFormat('de-DE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(d).map(x=>[x.type,x.value]));
+    return {day:`${p.year}-${p.month}-${p.day}`,time:`${p.hour}:${p.minute}:${p.second}`};
+  };
+  const protocolValue=v=>{
+    if(v===undefined || v===null || v==='')return 'leer';
+    if(typeof v==='boolean')return v?'ja':'nein';
+    if(typeof v==='number')return String(v).replace('.',',');
+    if(typeof v==='object')return Array.isArray(v)?v.length+' Einträge':'Daten';
+    const s=String(v).replace(/\s+/g,' ').trim();
+    return s.length>80?s.slice(0,77)+'…':s;
+  };
+  function recordLabel(record) {
+    const d=record?.data || {};
+    const v=d.number || d.title || d.name || d.orderNumber || d.text || d.finding || '';
+    return protocolValue(v)==='leer'?'':protocolValue(v);
+  }
+  function protocolChanges(entry,{redact=false}={}) {
+    const before=entry.before,after=entry.after;
+    if(!after)return '';
+    if(!before)return 'Neu angelegt';
+    if(redact)return 'Werte geändert (Inhalt geschützt)';
+    const fields=definitions[entry.module]?.fields || [],label=k=>fields.find(f=>f.key===k)?.label?.replace(/\s*\(.*$/,'') || k;
+    const a=before.data || {},b=after.data || {},changes=[];
+    for(const key of new Set([...Object.keys(a),...Object.keys(b)]))if(JSON.stringify(a[key]??'')!==JSON.stringify(b[key]??''))changes.push(`${label(key)}: ${protocolValue(a[key])} → ${protocolValue(b[key])}`);
+    if((before.status || '')!==(after.status || ''))changes.unshift(`Status: ${protocolValue(before.status)} → ${protocolValue(after.status)}`);
+    if(!changes.length)return 'Gespeichert ohne Wertänderung';
+    return changes.length>12?changes.slice(0,12).join('; ')+`; … und ${changes.length-12} weitere`:changes.join('; ');
+  }
+  function protocolLink(base,module,projectId) {
+    const root=/^https?:\/\/[^\s"<>]+$/.test(String(base || ''))?String(base).replace(/\/+$/,''):'https://www.dachwerkpro.de';
+    return `${root}/?start=app&module=${encodeURIComponent(module || 'dashboard')}${projectId?'&project='+encodeURIComponent(projectId):''}`;
+  }
+  // options: from/to (JJJJ-MM-TT, Kalendertag Berlin), projectId, module, actor (Name), base (App-Adresse),
+  // redactModules (Bereiche, deren Feldinhalte nicht ausgegeben werden, z. B. Personal für die Dropbox-Ablage).
+  function protocolRows(data,options={}) {
+    const records=new Map((data?.records || []).map(r=>[r.id,r])),redact=new Set(options.redactModules || []);
+    const projectName=id=>id?(records.get(id)?.data?.name || 'Projekt gelöscht'):'';
+    const rows=[],audit=data?.audit || [];
+    for(let i=0;i<audit.length;i++) {
+      const e=audit[i];
+      if(!e || PROTOCOL_SKIP.has(e.action))continue;
+      let values=null,entry=e;
+      // Store.save schreibt zuerst „Werte“ (vorher/nachher), danach die Aktion: beides ist eine Änderung.
+      if(e.action==='Werte') {
+        const next=audit[i+1];
+        if(next && next.action!=='Werte' && next.recordId===e.recordId && next.module===e.module){values=e;entry=next;i++;}
+        else values=e;
+      }
+      const {day,time}=berlinParts(entry.at || values?.at);
+      if(options.from && day<options.from || options.to && day>options.to)continue;
+      if(options.module && entry.module!==options.module)continue;
+      // Globale Bereiche (Kunden, Material, Preise …) gehören zu keinem Projekt, auch wenn gerade eines gewählt war.
+      const projectId=entry.module==='projects'?entry.recordId || '':definitions[entry.module] && definitions[entry.module].scope!=='project'?'':entry.projectId || values?.projectId || '';
+      if(options.projectId && projectId!==options.projectId)continue;
+      const actor=String(entry.actorName || values?.actorName || entry.actor || '').trim() || 'Unbekannt';
+      if(options.actor && actor!==options.actor)continue;
+      const record=values?.after || records.get(entry.recordId);
+      rows.push({
+        id:entry.id || values?.id || '',at:entry.at || values?.at || '',day,time,actor,
+        action:entry.action==='Werte'?'Geändert':String(entry.action || ''),
+        module:entry.module || '',moduleName:definitions[entry.module]?.name || entry.module || '',
+        projectId,projectName:projectName(projectId),recordId:entry.recordId || '',record:recordLabel(record),
+        changes:values?protocolChanges(values,{redact:redact.has(entry.module)}):'',
+        link:protocolLink(options.base,entry.module,projectId)
+      });
+    }
+    return rows;
+  }
+  // Excel-kompatible CSV (Semikolon, UTF-8 mit BOM). Freitext wird gegen Formelausführung geschützt;
+  // nur die selbst erzeugte Link-Spalte ist eine HYPERLINK-Formel und damit in Excel anklickbar.
+  function protocolCsv(rows) {
+    const cell=v=>`"${String(v??'').replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')}"`;
+    const link=url=>/^https?:\/\/[^\s"<>]+$/.test(url)?`"=HYPERLINK(""${url}"")"`:cell(url);
+    return '﻿'+[PROTOCOL_HEADERS.map(cell).join(';'),...rows.map(r=>[r.day?r.day.slice(8,10)+'.'+r.day.slice(5,7)+'.'+r.day.slice(0,4):'',r.time,r.actor,r.action,r.moduleName,r.projectName,r.record || r.recordId,r.changes].map(cell).concat(link(r.link)).join(';'))].join('\r\n')+'\r\n';
+  }
+  const api={ACCOUNTS,ACCOUNT_LABELS,DUNNING_LEVELS,BASE_RATES,OUTGOING_KINDS,PAYMENT_KINDS,COST_KINDS,datevExtf,cp1252,lateInterest,addDays,germanDate,Store,modules,definitions,statuses,stages,num,round,empty,capacity,berlinDay,backupFormat,holidays,holidaysBetween,holidayStates,bfwTransferRows,supplierQuotePrice,customerAddressLines,nextCustomerNumber,projectDefaultsFromCustomer,sortRecords,protocolRows,protocolCsv,protocolLink,PROTOCOL_HEADERS};
   if(typeof module!=='undefined' && module.exports) module.exports=api;
   else root.DWPProject=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

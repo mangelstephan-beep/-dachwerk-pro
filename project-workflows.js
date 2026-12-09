@@ -20,14 +20,17 @@
   const validModule=id=>Object.hasOwn(core.definitions,id) || ['dashboard','workflow','access','audit','help','settings','register','users','backup'].includes(id);
   const moduleUrl=id=>{const url=new URL(window.location.href);url.searchParams.set('start','app');url.searchParams.set('module',validModule(id)?id:'dashboard');url.hash='';return url;};
   window.DWPWorkspace={get store(){return db;},open:openModule,start(){
-    const requested=new URLSearchParams(window.location.search).get('module');
+    const requested=new URLSearchParams(window.location.search).get('module'),linkedProject=new URLSearchParams(window.location.search).get('project');
+    if(linkedProject && !window.DWPRemote?.active && db.get(linkedProject)?.module==='projects' && db.data.selectedProject!==linkedProject){try{selectProject(linkedProject);}catch(_error){/* Ungültiger Link: Auswahl bleibt unverändert. */}}
     moduleTrail=[];
     openModule(requested?(validModule(requested)?requested:'dashboard'):(viewsToModule[state.currentView] || 'dashboard'));
   },acceptServerState(data,user){
     const key='dwp-selected-project:'+user.id;
     let remembered=null;
     try{remembered=sessionStorage.getItem(key);}catch(_error){/* Selection remains usable when storage is unavailable. */}
-    const selected=data.selectedProject || (selectionKey===key?db.data.selectedProject:null) || remembered;
+    // Direktlinks aus dem Änderungsprotokoll (…&project=<id>) öffnen den Vorgang im richtigen Projekt.
+    const linked=selectionKey===key?null:new URLSearchParams(window.location.search).get('project');
+    const selected=(linked && data.records?.some(r=>r.id===linked && r.module==='projects')?linked:null) || data.selectedProject || (selectionKey===key?db.data.selectedProject:null) || remembered;
     let raw=JSON.stringify(data);
     db=new core.Store({getItem:()=>raw,setItem:(_key,value)=>{raw=value;}});
     if(selected && db.get(selected)?.module==='projects')db.data.selectedProject=selected;
@@ -169,6 +172,24 @@
     const phases=core.definitions.projects.fields.find(f=>f.key==='phase').options;
     const next=phases[phases.indexOf(flow.phase)+1];
     return panel('Projektübergaben',`<p>Aktuelle Phase: <strong>${esc(flow.phase || 'Kein Projekt')}</strong>. Jeder Bereich arbeitet mit derselben Projektakte.</p>${table(['Schritt','Module','Bestand'],core.stages.map(stage=>[esc(stage.name),stage.modules.map(id=>btn(core.definitions[id].name,'open',id)).join(' '),esc(flow.modules.filter(m=>stage.modules.includes(m.id)).reduce((n,m)=>n+m.count,0)+' Vorgänge')]))}${next?btn('An nächste Phase übergeben: '+next,'advance-phase',next,true):flow.phase==='Abgeschlossen'?'<form id="dwp-reopen" class="quick-form"><label>Grund für Wiederöffnung<input name="reason" required></label><button class="button" type="submit">Projekt wieder öffnen</button></form>':''}`)+panel('Offene Übergaben und Abschlussprüfungen',`${btn('Nächsten offenen Bereich öffnen','open',flow.next,true)}${table(['Bereich','Prüfpunkt'],flow.issues.map(i=>[btn(core.definitions[i.module].name,'open',i.module),esc(i.message)]))}`);
+  }
+  // Änderungsprotokoll (Logbuch): wer hat wann was geändert, vorher → nachher, mit Direktlink und Excel-Export.
+  let auditFilter=null;
+  function auditOptions() {
+    const day=core.berlinDay?core.berlinDay(new Date()):new Date().toISOString().slice(0,10);
+    if(!auditFilter)auditFilter={from:'',to:day,module:'',actor:'',onlyProject:Boolean(db.data.selectedProject)};
+    return {from:auditFilter.from || undefined,to:auditFilter.to || undefined,module:auditFilter.module || undefined,actor:auditFilter.actor || undefined,projectId:auditFilter.onlyProject && db.data.selectedProject?db.data.selectedProject:undefined,base:window.location.origin};
+  }
+  function auditPanel() {
+    const all=core.protocolRows(db.data,{base:window.location.origin}),rows=core.protocolRows(db.data,auditOptions()),f=auditFilter;
+    const modules=[...new Map(all.map(r=>[r.module,r.moduleName])).entries()].sort((a,b)=>a[1].localeCompare(b[1],'de'));
+    const actors=[...new Set(all.map(r=>r.actor))].sort((a,b)=>a.localeCompare(b,'de'));
+    const opt=(value,label,selected)=>`<option value="${esc(value)}" ${selected?'selected':''}>${esc(label)}</option>`;
+    const central=Boolean(window.DWPRemote?.active),shown=rows.slice(-500).reverse();
+    const intro=central?'<p>Jede Änderung wird zentral mit Benutzer, Zeit und Prüfsumme gespeichert und kann nicht gelöscht oder überschrieben werden. Korrekturen erscheinen als neuer Eintrag. Das Protokoll wird zusätzlich täglich in deiner Dropbox unter /DWP/05_Protokoll abgelegt, sobald die Make-Verbindung eingerichtet ist.</p>':'<p>Im normalen Arbeitsbereich werden keine Einträge gelöscht. Der lokale Testbestand ist technisch veränderbar und daher noch kein revisionssicherer Audit-Trail.</p>';
+    const form=`<form id="dwp-audit-filter" class="quick-form"><label>Von<input type="date" name="from" value="${esc(f.from)}"></label><label>Bis<input type="date" name="to" value="${esc(f.to)}"></label><label>Bereich<select name="module">${opt('','Alle Bereiche',!f.module)}${modules.map(([id,name])=>opt(id,name,f.module===id)).join('')}</select></label><label>Benutzer<select name="actor">${opt('','Alle Benutzer',!f.actor)}${actors.map(a=>opt(a,a,f.actor===a)).join('')}</select></label><label><input type="checkbox" name="onlyProject" ${f.onlyProject?'checked':''} ${db.data.selectedProject?'':'disabled'}> Nur aktuelles Projekt${db.project()?' ('+esc(db.project().data.name)+')':''}</label><div class="dwp-actions"><button class="button" type="submit">Filtern</button>${btn('Alle Einträge','audit-reset')}${btn('Als Excel (CSV) herunterladen','audit-csv','',true)}</div></form>`;
+    const body=table(['Zeit','Benutzer','Aktion','Bereich','Projekt','Vorgang','Änderungen',''],shown.map(r=>[esc((r.day?r.day.slice(8,10)+'.'+r.day.slice(5,7)+'.'+r.day.slice(0,4):'')+' '+r.time),esc(r.actor),esc(r.action),esc(r.moduleName),esc(r.projectName),esc(r.record || ''),esc(r.changes),`<a class="button button-secondary" href="${esc(r.link)}">Öffnen</a>`]));
+    return panel('Änderungsprotokoll',intro+form+`<p><strong>${rows.length}</strong> von ${all.length} Einträgen${rows.length>500?' · angezeigt werden die neuesten 500, der Excel-Export enthält alle':''}.</p>`+body);
   }
   function accessPanel() {
     if(!window.DWPRemote?.active)return panel('Zugriffsschutz','<p>Anmelde- und Modulprotokoll sowie Gerätefreigaben sind ausschließlich in der zentralen Betriebsfassung verfügbar. Im lokalen Modultest werden keine produktiven Anmeldungen protokolliert.</p>');
@@ -1077,7 +1098,7 @@
     if(id==='access')return shell('Zugriff und Modulnutzung',accessPanel());
     if(id==='users')return renderUsers();
     if(id==='backup')return renderBackup();
-    if(id==='audit')return shell('Projektlogbuch',panel('Lokales Änderungsjournal',`<p>Im normalen Arbeitsbereich werden keine Einträge gelöscht. Der lokale Testbestand ist technisch veränderbar und daher noch kein revisionssicherer Audit-Trail.</p>${table(['Zeit','Aktion','Bereich','Vorgang'],db.data.audit.filter(r=>!db.project() || r.projectId===db.data.selectedProject || !r.projectId).slice().reverse().map(r=>[esc(new Date(r.at).toLocaleString('de-DE')),esc(r.action),esc(core.definitions[r.module]?.name || r.module),esc(r.recordId || '')]))}`));
+    if(id==='audit')return shell('Änderungsprotokoll',auditPanel());
     if(id==='help')return shell('DachWerk Hilfe',panel('Durchgängiger Ablauf',`<ol><li>Kunde und Projekt anlegen.</li><li>LV erfassen oder CSV importieren, Material und Zeitansätze ergänzen.</li><li>Fachlich prüfen, Verantwortlichen nennen und LV freigeben.</li><li>Angebotsfassung erzeugen; Auftrag mit Angebotsbezug freigeben.</li><li>Aufmaß, Bautagebuch, Mängel, Zeiten und Kosten im gleichen Projekt erfassen.</li><li>Aufmaß freigeben, Rechnung erzeugen und Zahlungen zuordnen.</li><li>Nachkalkulation und Export prüfen.</li></ol><p>Der freie KI-Assistent ist noch nicht angeschlossen. Die Hilfe erläutert den tatsächlichen Funktionsstand.</p>`));
     if(id==='settings')return shell('Einstellungen',settings()+accountingSettings());
     const mod=core.definitions[id];if(!mod)return;
@@ -1165,6 +1186,7 @@
     if(!event.target.id.startsWith('dwp-'))return;
     event.preventDefault();event.stopImmediatePropagation();
     const form=event.target,values=Object.fromEntries(new FormData(form));
+    if(form.id==='dwp-audit-filter'){auditFilter={from:values.from || '',to:values.to || '',module:values.module || '',actor:values.actor || '',onlyProject:values.onlyProject==='on'};openModule('audit');return;}
     try {
       let command,afterModule=current;
       if(form.id==='dwp-reopen')command=['reopenProject',values.reason];
@@ -1332,6 +1354,8 @@
       if(action==='backup')offerFile({name:core.backupFormat.fileName(),type:'application/json',text:JSON.stringify(core.backupFormat.wrap(db.data,{createdBy:state.currentUser}),null,2)});
       if(action==='project-json')download('DachWerkPro_Projektakte.json',JSON.stringify({project:db.project(),customer:db.get(db.project().data.customerId),records:db.data.records.filter(r=>r.projectId===db.data.selectedProject)},null,2));
       if(action==='bfw-csv')csvExport('DachWerkPro_BFW_Uebergabe.csv',core.bfwTransferRows(db.calculation().positions));
+      if(action==='audit-reset'){auditFilter={from:'',to:'',module:'',actor:'',onlyProject:false};openModule('audit');return;}
+      if(action==='audit-csv'){const rows=core.protocolRows(db.data,auditOptions());download('DachWerkPro_Protokoll_'+(auditFilter.from || 'Beginn')+'_bis_'+(auditFilter.to || 'heute')+'.csv',core.protocolCsv(rows),'text/csv;charset=utf-8');notice(rows.length+' Einträge exportiert. In Excel ist die Spalte „Link“ anklickbar.');return;}
       if(action==='calc-csv' || action==='snapshot-csv') {
         const positions=action==='calc-csv'?db.calculation().positions:db.get(id).data.positions;
         csvExport('DachWerkPro_Positionen.csv',[['Position','Gliederung','Leistung','Menge','Einheit','EP netto','GP netto','Leistungsart','Wahlgruppe','In Summe'],...[...positions,...(action==='snapshot-csv'&&db.get(id).module==='offers'?[...(db.get(id).data.optionalPositions || []),...(db.get(id).data.alternativePositions || [])]:[])].map(p=>[p.number,p.groupPath || '',p.text,p.qty,p.unit,p.ep,p.gp,p.kind || 'Hauptleistung',p.choiceGroup || '',action==='calc-csv'?(!['Bedarfsposition','Alternativposition'].includes(p.kind)?'Ja':'Nein'):(positions.includes(p)?'Ja':'Nein')])]);

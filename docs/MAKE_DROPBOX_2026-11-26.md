@@ -8,6 +8,7 @@ Status: **ROT** bis zur Abnahme durch Stephan (HP und iPhone).
 | Neues Projekt angelegt | `/DWP/Projekte/<Projektname>` als Kopie von `/DWP/00_Verwaltung/Projektvorlage` (Schriftverkehr, Angebote, Vertraege-NU, Rechnungen, Fotos-Doku, Plaene-Statik, Behoerde) |
 | Originaldatei geprüft hochgeladen (Modul 37, Gutachten, Mängel, Bautagebuch, Abnahme) | passender Unterordner des Projekts, Dateiname mit Belegdatum. Briefe an Landratsamt/Bauamt/Gemeinde → `Behoerde` |
 | Sicherung angelegt (manuell oder täglich automatisch) | `/DWP/04_Sicherungen/DWP_Sicherung_JJJJ-MM-TT_HH-MM.json` |
+| Täglicher Lauf (ab 09.12.2026) | `/DWP/05_Protokoll/DachWerkPro_Protokoll_JJJJ-MM.csv`: Änderungsprotokoll des laufenden Monats (überschrieben), am Monatsersten zusätzlich der Vormonat |
 | Monatserster (täglicher Lauf) | `/DWP/03_Buchhaltung/DATEV-Export`: DATEV-Buchungen und Buchungsjournal des Vormonats (gleiche Spalten wie Modul 30) |
 
 ## Technik

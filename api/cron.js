@@ -1,6 +1,7 @@
 // Täglicher Lauf (Vercel Cron, siehe vercel.json, ca. 6–7 Uhr):
 // 1. automatische Serversicherung je Betrieb (einmal pro Tag, erscheint im Modul „Sicherung“),
-// 2. E-Mail an den Administrator, wenn befristete Zugänge in 7, 3, 1 oder 0 Tagen ablaufen
+// 2. Änderungsprotokoll des Monats nach Dropbox /DWP/05_Protokoll (über Make, täglich überschrieben),
+// 3. E-Mail an den Administrator, wenn befristete Zugänge in 7, 3, 1 oder 0 Tagen ablaufen
 //    oder abgelaufen sind (jede Stufe genau einmal; schlägt der Versand fehl, nächster Tag erneut).
 // Beides ist wiederholbar ohne Schaden. Ist CRON_SECRET gesetzt, wird es verlangt.
 const {authDb}=require('../lib/auth.cjs');
@@ -48,6 +49,11 @@ function createHandler(deps={db:authDb,repository,backupStore:()=>backupStore(),
         if(sync?.enabled && day.endsWith('-01')) {
           const settings=(await repo.read(tenant).catch(()=>({state:{}}))).state?.settings || {};
           note('Buchhaltung',await sync.accountingExported({tenantId:tenant,...makeSync.previousMonth(day),extf:Boolean(settings.datevConsultant && settings.datevClient)}).catch(e=>({ok:false,error:e.message})));
+        }
+        // Täglich: Änderungsprotokoll des laufenden Monats; am Monatsersten zusätzlich der abgeschlossene Vormonat.
+        if(sync?.enabled) {
+          if(day.endsWith('-01'))note('Protokoll Vormonat',await sync.protocolExported({tenantId:tenant,...makeSync.previousMonth(day)}).catch(e=>({ok:false,error:e.message})));
+          note('Protokoll',await sync.protocolExported({tenantId:tenant,...makeSync.currentMonth(day)}).catch(e=>({ok:false,error:e.message})));
         }
         if(await store.automaticToday(tenant,now))continue;
         const {state}=await repo.read(tenant);

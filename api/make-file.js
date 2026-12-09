@@ -1,6 +1,6 @@
 // Download-Endpunkt für Make (DWP → Make → Dropbox).
 // Make ruft hier mit einem signierten, 24 Stunden gültigen Link die Datei ab, die DWP gemeldet hat:
-// geprüft hochgeladene Originaldatei, Serversicherung oder Buchhaltungsexport (DATEV/Journal).
+// geprüft hochgeladene Originaldatei, Serversicherung, Buchhaltungsexport (DATEV/Journal) oder Änderungsprotokoll.
 // Kein Login nötig, aber ohne gültige Signatur (DWP_MAKE_SECRET) gibt es nichts. Jeder Abruf
 // wird im Zugriffsprotokoll vermerkt. Abgeschaltet, solange die Make-Verbindung nicht eingerichtet ist.
 const {config,verify,accountingCsv}=require('../lib/make-sync.cjs');
@@ -8,7 +8,7 @@ const {fileRepository}=require('../lib/file-store.cjs');
 const {backupStore}=require('../lib/backup-store.cjs');
 const {repository}=require('../lib/project-repository.cjs');
 const security=require('../lib/access-security.cjs');
-const {Store,cp1252}=require('../project-core.js');
+const {Store,cp1252,protocolRows,protocolCsv}=require('../project-core.js');
 const disposition=name=>`attachment; filename="${String(name).replace(/[^\x20-\x7e]/g,'_').replace(/["\\]/g,'_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 function createHandler(deps={env:process.env,fileRepository,backupStore:()=>backupStore(),repository,accessRepository:security.accessRepository,now:()=>Date.now()}) {
   return async(req,res)=>{
@@ -38,6 +38,13 @@ function createHandler(deps={env:process.env,fileRepository,backupStore:()=>back
       if(!/^\d{4}-\d{2}-\d{2}$/.test(data.from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(data.to || ''))throw Object.assign(Error('Link ungültig.'),{status:403});
       const {state}=await deps.repository().read(data.t);
       const raw=JSON.stringify(state),store=new Store({getItem:()=>raw,setItem(){}});
+      if(data.k==='protocol') {
+        // Personaldaten verlassen den Server im Protokoll nur als „geändert“, ohne Inhalte.
+        const text=protocolCsv(protocolRows(state,{from:data.from,to:data.to,base:cfg.base,redactModules:['personnel']}));
+        await log('Änderungsprotokoll '+data.from+' bis '+data.to);
+        res.setHeader('Content-Type','text/csv; charset=utf-8');res.setHeader('Content-Disposition',disposition('DachWerkPro_Protokoll_'+data.from.slice(0,7)+'.csv'));
+        return res.status(200).send(text);
+      }
       if(data.k==='extf') {
         const file=store.datevExport({from:data.from,to:data.to});
         await log('DATEV-Buchungsstapel '+data.from+' bis '+data.to);
