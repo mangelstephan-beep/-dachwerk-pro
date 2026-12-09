@@ -252,15 +252,26 @@
     });
   }
   const isV8=r=>/preisliste V8/i.test(r.data.source || '');
+  const v9Data=()=>window.DWPPreislisteV9;
+  function loadV9() {
+    if(v9Data())return Promise.resolve(v9Data());
+    return new Promise((resolve,reject)=>{
+      const script=document.createElement('script');script.src='/preisliste-v9.js?v=1';
+      script.onload=()=>v9Data()?resolve(v9Data()):reject(Error('Preisliste V9 konnte nicht gelesen werden.'));
+      script.onerror=()=>reject(Error('Preisliste V9 konnte nicht geladen werden. Bitte Verbindung prüfen und erneut versuchen.'));
+      document.head.append(script);
+    });
+  }
+  const DWP_BASIS={wageBase:37.5,wageFactor:1.85,wage:69.38,agk:0,profit:10};
   function servicesImportPanel(list) {
     const present=list.filter(isV8).length,s=db.data.settings;
-    const sameBasis=Number(s.wage)===57.53 && Number(s.agk)===0 && Number(s.profit)===10;
-    return panel('Dach-Kalkulationspreisliste V8',`<p>93 Positionen aus 18 Leistungsbereichen (Stand 11.09.2026): Katalognummer, Kurz- und Langtext, Einheit, Zeitwert, Material-EK und Zusatzkosten. Erneutes Einspielen ergänzt nur fehlende Katalognummern; vorhandene Werte, eigene Bausteine und Freigaben bleiben unverändert.</p><p>${present?`<strong>${present} V8-Bausteine im Katalog.</strong>`:'<strong>Noch nicht eingespielt.</strong>'} Kalkulationsbasis aktuell: ${money(s.wage)}/h · AGK ${esc(s.agk)} % · W+G ${esc(s.profit)} %. ${sameBasis?'Entspricht der V8-Referenz.':'V8-Referenz: 57,53 €/h (60 % LG4, 30 % LG5, 10 % LG6, Faktor 2,42), AGK 0 %, W+G 10 %.'}</p><p>Richtwerte: Zeitwerte gegen ZVDH-Zeitwerte (5. Auflage) abgleichen, Material-EK je Projekt auf Rabatt, Fracht, Mindermengen und Verschnitt prüfen.</p><div class="dwp-actions">${btn(present?'Preisliste V8 erneut einspielen':'Preisliste V8 einspielen','services-v8','',true)}${sameBasis?'':btn('V8-Kalkulationsbasis übernehmen','services-v8-basis')}</div>`);
+    const sameBasis=Number(s.wage)===DWP_BASIS.wage && Number(s.agk)===DWP_BASIS.agk && Number(s.profit)===DWP_BASIS.profit,v9present=list.filter(r=>/^V9-/.test(r.data.number || '')).length;
+    return panel('Dach-Kalkulationspreisliste V8',`<p>93 Positionen aus 18 Leistungsbereichen (Stand 11.09.2026): Katalognummer, Kurz- und Langtext, Einheit, Zeitwert, Material-EK und Zusatzkosten. Erneutes Einspielen ergänzt nur fehlende Katalognummern; vorhandene Werte, eigene Bausteine und Freigaben bleiben unverändert.</p><p>${present?`<strong>${present} V8-Bausteine im Katalog.</strong>`:'<strong>Noch nicht eingespielt.</strong>'} Kalkulationsbasis aktuell: ${money(s.wage)}/h · AGK ${esc(s.agk)} % · W+G ${esc(s.profit)} %. ${s.wageBase?`(Lohn ${money(s.wageBase)} × Faktor ${esc(String(s.wageFactor).replace('.',','))}) `:''}${sameBasis?'Entspricht der DWP-Kalkulationsbasis.':'DWP-Kalkulationsbasis (bestätigt 09.12.2026): Lohn 37,50 € × Faktor 1,85 = 69,38 €/h, AGK 0 %, W+G 10 %. Die V8-Referenz-EP der Preisliste beruhen auf 57,53 €/h.'}</p><p>Richtwerte: Zeitwerte gegen ZVDH-Zeitwerte (5. Auflage) abgleichen, Material-EK je Projekt auf Rabatt, Fracht, Mindermengen und Verschnitt prüfen.</p><div class="dwp-actions">${btn(present?'Preisliste V8 erneut einspielen':'Preisliste V8 einspielen','services-v8','',true)}${sameBasis?'':btn('Kalkulationsbasis 69,38 €/h übernehmen','services-v8-basis')}${btn(v9present?'Referenzpreise V9 erneut einspielen':'Referenzpreise V9 einspielen','services-v9')}</div><p>Referenzpreise V9 (21 Positionen, Stand 28.11.2026): Flachdach, Absturzsicherung und Klempner als Angebots-EP mit offener Quelle „Ref. A – Fremdangebot früherer Arbeitgeber“, Sockelabdichtung als Vorlage ohne EP. Sie kommen auf <strong>Prüfung</strong> und ohne Zeitwert/Material an; der Referenz-EP ist nur Vergleichswert. ${v9present?`<strong>${v9present} V9-Bausteine im Katalog.</strong>`:''}</p>`);
   }
   function servicesCatalogPanel(list) {
     if(!list.length)return panel('Leistungskatalog','<p>Noch keine Leistungsbausteine. Preisliste V8 einspielen oder oben eigene Bausteine anlegen.</p>');
     const rows=list.map(r=>{const d=r.data,e=db.serviceEp(r),v8=isV8(r)?v8Data()?.rows.find(x=>x.number===d.number):null;
-      return `<tr data-catalog-row data-catalog-search="${esc([d.number,d.group,d.title,d.text].join(' ').toLocaleLowerCase('de'))}"><td><strong>${esc(d.number || '–')}</strong><small>${esc(d.group || '')}</small></td><td><strong>${esc(d.title)}</strong><small>${esc(d.text)}</small></td><td>${esc(d.unit)}</td><td>${esc(String(d.minutes || 0).replace('.',','))}</td><td>${money(d.material)}</td><td>${money(d.equipment)}</td><td><strong>${money(e.ep)}</strong>${v8?`<small>V8: ${money(v8.ep)}</small>`:''}</td><td>${btn('Ins LV','service-lv',r.id,true)}${btn('Bearbeiten','edit',r.id)}</td></tr>`;}).join('');
+      return `<tr data-catalog-row data-catalog-search="${esc([d.number,d.group,d.title,d.text].join(' ').toLocaleLowerCase('de'))}"><td><strong>${esc(d.number || '–')}</strong><small>${esc(d.group || '')}</small></td><td><strong>${esc(d.title)}</strong><small>${esc(d.text)}</small></td><td>${esc(d.unit)}</td><td>${esc(String(d.minutes || 0).replace('.',','))}</td><td>${money(d.material)}</td><td>${money(d.equipment)}</td><td><strong>${money(e.ep)}</strong>${v8?`<small>V8: ${money(v8.ep)}</small>`:''}${d.refEp?`<small>Referenz: ${money(d.refEp)}</small>`:''}${r.status!=='Freigegeben'?`<small>${esc(r.status)}</small>`:''}</td><td>${btn('Ins LV','service-lv',r.id,true)}${btn('Bearbeiten','edit',r.id)}</td></tr>`;}).join('');
     return panel('Leistungskatalog',`<p>EP aktuell = (Minuten / 60 × Kalkulationslohn + Material + Zusatz) × (1 + AGK) × (1 + W+G). „Ins LV“ legt im gewählten Projekt eine neue LV-Position mit diesen Werten an; Menge und Positionsnummer dort eintragen.</p><label>Katalog durchsuchen<input id="dwp-catalog-filter" type="search" placeholder="z. B. FPO, Attika, 0140, Fallrohr" autocomplete="off"></label><p id="dwp-catalog-feedback" aria-live="polite"></p><div class="table-wrap"><table><thead><tr><th>Nr. / Bereich</th><th>Leistung</th><th>Einheit</th><th>Min.</th><th>Material</th><th>Zusatz</th><th>EP netto</th><th>Aktion</th></tr></thead><tbody>${rows}</tbody></table></div>`);
   }
   function catalogPicker() {
@@ -773,7 +784,7 @@
   }
   function calculation() {
     const c=db.calculation(),s=db.data.settings;
-    return panel('Kalkulationsbasis',`<form id="dwp-settings" class="quick-form">${[['wage','Stundenkostensatz'],['agk','AGK %'],['profit','Wagnis / Gewinn %'],['tax','USt %']].map(([k,l])=>field(l,`<input name="${k}" inputmode="decimal" value="${s[k]}" required>`)).join('')}<p class="field-span">Bei einem Vollkostensatz inklusive Gemeinkosten AGK auf 0 setzen, um doppelte Zuschläge zu vermeiden.</p><button class="button button-primary" type="submit">Basis speichern</button></form>`)+panel('LV und Preisermittlung',`${btn('LV bearbeiten','open','lv')}${btn('LV importieren','open','imports')}${btn('CSV exportieren','calc-csv')}${table(['Position','Leistung','Menge','Material / E','Lohn / E','Gerät / E','NU / E','Kalkulierter EP','Rabatt %','Ziel-/Angebots-EP','GP netto','Deckungsbeitrag'],c.positions.map(p=>[esc(p.number),esc(p.text),`${p.qty} ${esc(p.unit)}`,money(p.material),money(p.labor),money(p.equipment),money(p.subcontract),money(p.calculatedEp),esc(p.discountPercent || 0),money(p.ep),money(p.gp),money(p.contribution)]))}<h3>Summe netto ohne Bedarfspositionen ${money(c.net)}</h3><p>Alternativpositionen werden separat ohne Addition kalkuliert. Variantenwahl im Angebot.</p><p>Bedarfspositionen separat: ${money(c.optionalNet)}</p><p>Material ${money(c.material)} · Lohn ${money(c.labor)} · Geräte ${money(c.equipment)} · NU ${money(c.subcontract)}</p>`);
+    return panel('Kalkulationsbasis',`<form id="dwp-settings" class="quick-form">${[['wage','Stundenkostensatz'],['agk','AGK %'],['profit','Wagnis / Gewinn %'],['tax','USt %']].map(([k,l])=>field(l,`<input name="${k}" inputmode="decimal" value="${s[k]}" required>`)).join('')}${field('Lohn €/h (optional)',`<input name="wageBase" inputmode="decimal" value="${esc(s.wageBase ?? '')}">`)}${field('Kalkulationsfaktor (optional)',`<input name="wageFactor" inputmode="decimal" value="${esc(s.wageFactor ?? '')}">`)}<p class="field-span">Sind Lohn und Kalkulationsfaktor gefüllt, gilt Stundenkostensatz = Lohn × Faktor (z. B. 37,50 € × 1,85 = 69,38 €/h). Beide leeren, um den Stundenkostensatz direkt einzugeben.</p><p class="field-span">Bei einem Vollkostensatz inklusive Gemeinkosten AGK auf 0 setzen, um doppelte Zuschläge zu vermeiden.</p><button class="button button-primary" type="submit">Basis speichern</button></form>`)+panel('LV und Preisermittlung',`${btn('LV bearbeiten','open','lv')}${btn('LV importieren','open','imports')}${btn('CSV exportieren','calc-csv')}${table(['Position','Leistung','Menge','Material / E','Lohn / E','Gerät / E','NU / E','Kalkulierter EP','Rabatt %','Ziel-/Angebots-EP','GP netto','Deckungsbeitrag'],c.positions.map(p=>[esc(p.number),esc(p.text),`${p.qty} ${esc(p.unit)}`,money(p.material),money(p.labor),money(p.equipment),money(p.subcontract),money(p.calculatedEp),esc(p.discountPercent || 0),money(p.ep),money(p.gp),money(p.contribution)]))}<h3>Summe netto ohne Bedarfspositionen ${money(c.net)}</h3><p>Alternativpositionen werden separat ohne Addition kalkuliert. Variantenwahl im Angebot.</p><p>Bedarfspositionen separat: ${money(c.optionalNet)}</p><p>Material ${money(c.material)} · Lohn ${money(c.labor)} · Geräte ${money(c.equipment)} · NU ${money(c.subcontract)}</p>`);
   }
   function contributionPanel() {
     const d=db.contributionSummary();
@@ -1389,8 +1400,16 @@
         mutate('importServices',[data.rows.map(({ep,...row})=>row),{source:data.source,note:data.note,owner:state.currentUser}],()=>{openModule('services');notice(`Preisliste V8 eingespielt: ${data.rows.length-skipped} neu, ${skipped} unverändert.`);});
       }
       if(action==='services-v8-basis') {
-        if(!window.confirm('Kalkulationslohn 57,53 €/h, AGK 0 % und W+G 10 % als Kalkulationsbasis übernehmen? Das ändert die EP aller nicht freigegebenen LV-Positionen.'))return;
-        mutate('settings',[{wage:57.53,agk:0,profit:10}],()=>{openModule('services');notice('V8-Kalkulationsbasis übernommen.');});
+        if(!window.confirm('Kalkulationslohn 37,50 € × Faktor 1,85 = 69,38 €/h, AGK 0 % und W+G 10 % als Kalkulationsbasis übernehmen? Das ändert die EP aller nicht freigegebenen LV-Positionen.'))return;
+        const {wage,...basis}=DWP_BASIS;
+        mutate('settings',[basis],()=>{openModule('services');notice('Kalkulationsbasis 69,38 €/h übernommen (37,50 € × 1,85).');});
+      }
+      if(action==='services-v9') {
+        const data=await loadV9();
+        const known=new Set(db.list('services').map(r=>r.data.number)),skipped=data.rows.filter(r=>known.has(r.number)).length;
+        if(skipped && !window.confirm(`${skipped} V9-Bausteine sind schon vorhanden. Fehlende ergänzen? Vorhandene Werte und Freigaben bleiben unverändert.`))return;
+        target.disabled=true;
+        mutate('importServices',[data.rows,{source:data.source,note:data.note,owner:state.currentUser,status:'Prüfung'}],()=>{openModule('services');notice(`Referenzpreise V9 eingespielt: ${data.rows.length-skipped} neu (auf Prüfung), ${skipped} unverändert.`);});
       }
       if(action==='attach') {
         const input=document.createElement('input');input.type='file';input.accept='image/jpeg,image/png,image/webp,application/pdf';

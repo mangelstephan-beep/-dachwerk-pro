@@ -88,11 +88,23 @@ const v8=require('./preisliste-v8.js');
   assert.equal(main.querySelectorAll('[data-catalog-row]').length,93);
   assert(main.textContent.includes('93 V8-Bausteine im Katalog'));
   assert(w.document.querySelector('#toast-region').textContent.includes('93 neu, 0 unverändert'));
-  assert(main.textContent.includes('Entspricht der V8-Referenz'));
+  // V8-Referenz-EP beruhen auf 57,53 €/h; angeboten wird die bestätigte DWP-Basis 37,50 € × 1,85 = 69,38 €/h.
+  assert(main.textContent.includes('Die V8-Referenz-EP der Preisliste beruhen auf 57,53 €/h'));
+  click('services-v8-basis');await settle();
+  assert.equal(w.DWPWorkspace.store.data.settings.wage,69.38);assert.equal(w.DWPWorkspace.store.data.settings.wageBase,37.5);assert.equal(w.DWPWorkspace.store.data.settings.wageFactor,1.85);
+  assert(main.textContent.includes('Entspricht der DWP-Kalkulationsbasis'));
+  assert(!main.querySelector('[data-dwp="services-v8-basis"]'));
+  // Referenzpreise V9: auf Prüfung, Referenz-EP sichtbar, V8 bleibt unverändert.
+  vm.runInContext(fs.readFileSync('preisliste-v9.js','utf8'),dom.getInternalVMContext(),{filename:'preisliste-v9.js'});
+  click('services-v9');await settle();
+  assert.equal(main.querySelectorAll('[data-catalog-row]').length,114);
+  assert(main.textContent.includes('21 V9-Bausteine im Katalog'));
+  assert(main.textContent.includes('Referenz: 112,81'));
+  assert.equal(w.DWPWorkspace.store.list('services').filter(r=>r.status==='Prüfung').length,21);
   assert(main.textContent.includes('V8: 19,99'));
   const filter=main.querySelector('#dwp-catalog-filter');filter.value='fallrohr kupfer';filter.dispatchEvent(new w.Event('input',{bubbles:true}));
   assert.equal(main.querySelectorAll('[data-catalog-row]:not([hidden])').length,3);
-  assert(main.querySelector('#dwp-catalog-feedback').textContent.includes('3 von 93'));
+  assert(main.querySelector('#dwp-catalog-feedback').textContent.includes('3 von 114'));
   const store=w.DWPWorkspace.store,rinne=store.list('services').find(r=>r.data.number==='0140.0020');
   click('service-lv',rinne.id);
   let form=main.querySelector('#dwp-record');

@@ -55,7 +55,7 @@
     ['contract','LV- und Vertragsprüfung','rules',[title,f('positionId','LV-Position','position'),f('finding','Feststellung','textarea',true),f('question','Rückfrage','textarea'),f('source','Vertrag / Quelle / Fassung'),blocking,note]],
     ['calculation','Kalkulation und Zielpreis','calculation',[]],
     ['efb','EFB und Kalkulationsblätter','calculation',[]],
-    ['services','Leistungskatalog und Zeitwerte','services',[f('number','Katalognummer (z. B. 0020.0010)'),f('group','Leistungsbereich'),title,f('text','Leistungstext','textarea',true),f('unit','Einheit','text',true),f('minutes','Zeitwert Minuten','number'),f('material','Materialansatz','number'),f('equipment','Geräte / Zusatzkosten je Einheit','number'),f('source','Quelle / Fassung'),note],'global'],
+    ['services','Leistungskatalog und Zeitwerte','services',[f('number','Katalognummer (z. B. 0020.0010)'),f('group','Leistungsbereich'),title,f('text','Leistungstext','textarea',true),f('unit','Einheit','text',true),f('minutes','Zeitwert Minuten','number'),f('material','Materialansatz','number'),f('equipment','Geräte / Zusatzkosten je Einheit','number'),f('refEp','Referenz-EP netto (Marktvergleich, nur Prüfwert)','number'),f('source','Quelle / Fassung'),note],'global'],
     ['materials','Material und Systeme','prices',[f('name','Artikel / System','text',true),f('article','Artikelnummer'),f('manufacturer','Hersteller'),f('supplier','Lieferant'),f('unit','Einheit','text',true),f('price','Einkaufspreis netto','number',true),f('priceDate','Preisstand','date',true),f('source','Preisquelle','text',true),note],'global'],
     ['suppliers','Lieferanten und Preisvergleich','prices',[f('name','Lieferant','text',true),f('contact','Ansprechpartner'),f('email','E-Mail','email'),f('phone','Telefon'),f('address','Anschrift'),note],'global'],
     ['pricelists','DATANORM und Preislisten','prices',[title,f('supplier','Lieferant'),f('source','Dateiname / Quelle','text',true),f('priceDate','Preisstand','date',true),note],'global'],
@@ -520,6 +520,16 @@
       const clean={...this.data.settings, ...values};
       if(values.capacity)clean.capacity=capacity(values.capacity);
       for(const k of ['wage','agk','profit','tax']) { clean[k]=num(clean[k]); if(clean[k]<0 || (k==='tax' && clean[k]>100)) throw Error('Ungültige Kalkulationswerte.'); }
+      // Kalkulationslohn getrennt hinterlegen: Lohn × Kalkulationsfaktor = Stundenkostensatz (z. B. 37,50 € × 1,85 = 69,38 €/h).
+      const blank=v=>v===undefined || v===null || String(v).trim()==='';
+      if(values.wageBase!==undefined || values.wageFactor!==undefined) {
+        if(blank(values.wageBase) && blank(values.wageFactor)){delete clean.wageBase;delete clean.wageFactor;}
+        else {
+          clean.wageBase=num(clean.wageBase);clean.wageFactor=num(clean.wageFactor);
+          if(!(clean.wageBase>0) || !(clean.wageFactor>=1 && clean.wageFactor<=5))throw Error('Kalkulationslohn: Lohn über 0 € und Kalkulationsfaktor von 1 bis 5 angeben.');
+          clean.wage=round(clean.wageBase*clean.wageFactor);
+        }
+      } else if(values.wage!==undefined && clean.wageBase!==undefined && round(clean.wageBase*clean.wageFactor)!==clean.wage){delete clean.wageBase;delete clean.wageFactor;}
       if(values.smallBusiness!==undefined)clean.smallBusiness=[true,'true','ja','on'].includes(values.smallBusiness);
       if(clean.smallBusiness===true)clean.tax=0;
       else if(this.data.settings.smallBusiness===true && clean.tax===0 && values.tax===undefined)clean.tax=19;
@@ -1545,11 +1555,12 @@
         const number=String(row?.number ?? '').trim();
         if(!number)throw Error('Katalognummer fehlt.');
         if(seen.has(number))throw Error(`Katalognummer ${number} doppelt in der Importdatei.`);seen.add(number);
-        const values={number,group:row.group,title:row.title,text:row.text,unit:row.unit,minutes:row.minutes,material:row.material,equipment:row.equipment,source:label,notes:row.notes ?? source.note ?? ''};
+        const values={number,group:row.group,title:row.title,text:row.text,unit:row.unit,minutes:row.minutes,material:row.material,equipment:row.equipment,...(row.refEp!==undefined && row.refEp!==null && row.refEp!==''?{refEp:row.refEp}:{}),source:String(row.source || '').trim() || label,notes:row.notes ?? source.note ?? ''};
         const existing=staged.list('services').find(r=>r.data.number===number);
         if(existing){skipped++;return [];}
         created++;
-        return [staged.save('services',values,{status:'Freigegeben',owner:source.owner || 'Lokaler Testanwender'})];
+        // Referenzpreise (z. B. V9) bleiben auf Prüfung; nur ausdrücklich freigegebene Kataloge (V8) kommen freigegeben an.
+        return [staged.save('services',values,{status:source.status==='Prüfung'?'Prüfung':'Freigegeben',owner:source.owner || 'Lokaler Testanwender'})];
       });
       return this.transaction(`Leistungskatalog ${label} eingespielt (${created} neu, ${skipped} unverändert)`,'services',null,d=>{
         for(const record of imported){const i=d.records.findIndex(r=>r.id===record.id);if(i<0)d.records.push(record);else d.records[i]=record;}
