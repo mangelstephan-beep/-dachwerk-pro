@@ -1155,11 +1155,21 @@
       body+=L.itemsTable(d.positions || []);
       if(isOffer)body+=[['Bedarfspositionen – nicht in Summe',d.optionalPositions || []],['Nicht gewählte Ausführungen – nicht in Summe',d.alternativePositions || []]].filter(([,rows])=>rows.length).map(([label,rows])=>L.itemsTable(rows.map(p=>({...p,note:p.choiceGroup?'Wahlgruppe '+p.choiceGroup:''})),{caption:label})).join('');
       const rows=[];
-      if(d.previouslyNet && !d.stornoOf)rows.push(['Zuvor berechnet netto',eur(d.previouslyNet)],['Kumuliert einschließlich dieser Rechnung netto',eur(core.round(d.previouslyNet+d.net))]);
+      const taxed=!d.reverseCharge && !d.smallBusiness;
+      if(d.previousInvoices?.length && !d.stornoOf) {
+        // § 14 Abs. 5 UStG: Gesamtleistung ausweisen und jede zuvor berechnete Rechnung mit Nummer, Entgelt und Steuer absetzen.
+        const totalNet=core.round(d.previouslyNet+d.net),totalTax=core.round((d.previouslyTax || 0)+(d.taxAmount || 0));
+        rows.push([(d.invoiceType==='Schlussrechnung'?'Gesamtleistung':'Leistungsstand kumuliert')+' netto',eur(totalNet),'strong']);
+        if(taxed)rows.push([`zzgl. USt ${d.tax} %`,eur(totalTax)],['Gesamt brutto',eur(core.round(totalNet+totalTax)),'strong']);
+        for(const p of d.previousInvoices){
+          rows.push([`abzgl. ${p.invoiceType || 'Rechnung'} ${p.number} vom ${deDate(p.invoiceDate)}`,'− '+eur(taxed?p.gross:p.net)]);
+          if(taxed)rows.push([`darin netto ${eur(p.net)} · USt ${d.tax} % ${eur(p.taxAmount)}`,null,'sub']);
+        }
+      } else if(d.previouslyNet && !d.stornoOf)rows.push(['Zuvor berechnet netto',eur(d.previouslyNet)],['Kumuliert einschließlich dieser Rechnung netto',eur(core.round(d.previouslyNet+d.net))]);
       let bar;
       if(d.reverseCharge)bar=[sum+' NETTO',eur(d.net)];
       else if(d.smallBusiness)bar=[sum,eur(d.gross)];
-      else {rows.push(['Netto',eur(d.net),'strong'],[`USt ${d.tax} %`,eur(d.taxAmount)]);bar=[sum+' BRUTTO',eur(d.gross)];}
+      else {const rest=d.previousInvoices?.length && !d.stornoOf;rows.push([rest?'Restforderung netto':'Netto',eur(d.net),'strong'],[`USt ${d.tax} %`,eur(d.taxAmount)]);bar=[(rest?'RESTFORDERUNG':sum)+' BRUTTO',eur(d.gross)];}
       body+=L.totalsBlock(rows,bar);
       const notes=[];
       if(d.reverseCharge || d.smallBusiness)notes.push({text:d.taxNote || (d.smallBusiness?'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.':''),tax:true});
