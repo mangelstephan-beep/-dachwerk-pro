@@ -51,7 +51,7 @@ table.dwp-items th:nth-child(5),table.dwp-items td:nth-child(5){width:70.6pt}
 table.dwp-items tbody tr:last-child td{padding-bottom:9pt}
 table.dwp-items tbody tr:nth-child(even) td{background:#f9f9f9}
 table.dwp-items td{line-height:10.6pt}
-table.dwp-items .dwp-pos{width:35pt}
+table.dwp-items .dwp-pos{width:58pt;white-space:nowrap}
 table.dwp-items .dwp-group{display:block;font-size:6.8pt;color:#666}
 .num{text-align:right;white-space:nowrap}
 .dwp-numeric{white-space:nowrap}
