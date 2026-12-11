@@ -1,0 +1,11 @@
+00        81L                                                 11PPPP0  90 000001
+01Testdach Leistungsbeschreibung                                          000002
+08EUR                                                                     000003
+1101       N                                                              000004
+12Abdichtung                                                              000005
+21010010   NNN         00000120000m2                                      000006
+25Dachabdichtung zweilagig                                                000007
+21010020   NNN                    m                                       000008
+25Dachrandabschluss                                                       000009
+3101                                                                      000010
+99                                                                        000011

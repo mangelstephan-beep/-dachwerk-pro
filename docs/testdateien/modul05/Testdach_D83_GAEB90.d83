@@ -1,0 +1,34 @@
+00        83L                                                 12233PPP090 000001
+01Testdach Musterstra·e 1                                                 000002
+02Dacharbeiten Testhaus                                                   000003
+03Muster Bau GmbH                                                         000004
+060                                                                       000005
+08EUR   Euro                                                              000006
+111        N                                                              000007
+12Dachdeckungs- und Klempnerarbeiten                                      000008
+11105      N                                                              000009
+12Dacharbeiten                                                            000010
+1110501    N                                                              000011
+12Steildach                                                               000012
+2110501010 NNN         00000170000m2                                      000013
+25Unterspannbahn, diffusionsoffen, liefern und auf Sparren aufbringen     000014
+26                                                                        000015
+2110501020 NNN         00000016000m                                       000016
+25Glattkantbrett 21/195 mm wei· grundiert als Stirnbrett fÅr Traufe lief  000017
+25ern und anbringen                                                       000018
+26   Holzart Fichte, gehobelt                                             000019
+26   Befestigung verdeckt                                                 000020
+2110501030 NEN         00000014000m                                       000021
+25Schneefanggitter liefern und montieren                                  000022
+26   Hîhe 200 mm, fÅr DachflÑche mit öberstand                            000023
+3110501                                                                   000024
+1110502    N                                                              000025
+12Klempner                                                                000026
+2110502010 NNN         00000002000Stck                                    000027
+25DachflÑchenfenster liefern und einbauen                                 000028
+26   Schwingfenster ca. 0,78 x 0,98 m                                     000029
+26   mit Eindeckrahmen und DÑmmset                                        000030
+3110502                                                                   000031
+31105                                                                     000032
+311                                                                       000033
+99                                                                 00004  000034
