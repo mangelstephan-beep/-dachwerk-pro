@@ -15,10 +15,12 @@ Stand: 15.11.2026
 - Bestehendes Admin-Konto: in „Rechte und Daten“ den Benutzernamen auf `admin` setzen. Benutzer-ID und alle Daten bleiben, die bisherige Adresse wird automatisch E-Mail für „Passwort vergessen“.
 
 ## Rechte per Häkchen
+- Seit 11.12.2026 werden Konto, Personalsatz, Projektfreigaben und Kalenderrechte bereits beim Anlegen in einem Ablauf gespeichert. Die frühere manuelle Nachbearbeitung über „Rechte und Daten“ entfällt für neue Benutzer.
 - Projekte: welche Projekte ein Benutzer sehen und (je nach Rolle) bearbeiten darf.
 - Wer zusammen in einem Projekt ist, sieht dort die Einsätze der anderen und deren Mobilnummer.
 - Sonderrechte: „darf alle Kalender sehen“, „eigene Telefonnummer ausblenden“.
 - Verknüpfung mit dem Personalsatz (Modul 18) per Auswahl statt ID-Eingabe.
+- Der geheime Outlook-/iPhone-Kalender-Link wird nicht durch den Administrator erzeugt. Der Benutzer erstellt ihn nach dem ersten Passwortwechsel selbst in Modul 18; dieser Schritt steht auch in den kopierbaren und per WhatsApp versendbaren Zugangsdaten.
 - Rechte liegen versioniert im Projektbestand (Logbuch „Benutzerrechte geändert“), nur der Administrator sieht die Rechteliste.
 
 ## Technik
