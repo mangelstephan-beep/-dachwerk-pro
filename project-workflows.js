@@ -917,10 +917,10 @@
   }
   function importView() {
     let legacy=[];try{legacy=JSON.parse(localStorage.getItem('dwp-lv-import-v1') || '{}').workingCopies || [];}catch{}
-    return panel('LV in das aktuelle Projekt übernehmen',`<p>CSV: Pflichtspalten number;text;qty;unit. Optional: material;minutes;equipment;subcontract;groupPath;kind;changeNumber;discountPercent. GAEB DA XML 3.2/3.3: X81 Leistungsbeschreibung, X82 Kostenanschlag, X83 Angebotsaufforderung, X84 Angebotsabgabe und X86 Auftragserteilung mit normalen Mengenpositionen und bis fünf Titelstufen. Einheitspreise aus X82/X84/X86 werden nur als ungeprüfter Zielpreis übernommen; Positionen ohne Menge werden gesperrte Prüfvorgänge. Sonderpositionen und Vorbemerkungen werden mit Originalinhalt und Wandlungsvorschlag in die LV-/Vertragsprüfung übernommen. Offene Prüfungen sperren Angebote und Aufträge.</p><p>PDF bis 10 MB; CSV, GAEB, XLSX und XLS (Excel 2.0 bis 2003) bis 1 MB.</p><label>LV-Datei<input id="dwp-import-file" type="file" accept=".csv,.xml,.x81,.x82,.x83,.x84,.x86,.xlsx,.xls,.pdf,application/pdf,text/csv,application/xml,text/xml,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label><label><input id="dwp-import-ocr" type="checkbox"> Scan-Texterkennung bei der nächsten PDF-Dateiauswahl (Deutsch)</label><p>Seiten mit weniger als 35 Textzeichen werden als Scan geprüft. Höchstens 20 Scanseiten; erkannte Texte immer am Original kontrollieren.</p><p id="dwp-import-progress" role="status" aria-live="polite"></p><button type="button" class="button button-secondary" data-dwp="cancel-import-read" hidden>Einlesen abbrechen</button><form id="dwp-import"><label>Format<select name="format" id="dwp-import-format"><option value="CSV">CSV</option><option value="GAEB XML">GAEB XML 3.2/3.3 (X81–X86)</option><option value="Excel Prüfquelle">Excel XLSX / XLS</option><option value="PDF Prüfquelle">PDF-Text zur Prüfung</option></select></label><label>Quelle / Dateiname<input name="source" id="dwp-import-source" placeholder="Dateiname oder Herkunft"></label><div id="dwp-excel-controls"></div><label>Dateiinhalt<textarea name="csv" id="dwp-csv" rows="8" required placeholder="number;text;qty;unit;material;minutes&#10;010;Abdichtung;100;m²;15,50;10"></textarea></label><div class="dwp-actions">${btn('Vorschau prüfen','preview-import')}<button class="button button-primary" type="submit">In Projekt übernehmen</button></div></form><div id="dwp-import-preview"></div><p>GAEB-Texte werden als Klartext übernommen. Briefkopf, Textformatierung und PDF-Originale bleiben außerhalb dieser Positionsübernahme. Das eingelesene GAEB-XML bleibt im Importjournal erhalten. Alle Positionen bleiben ungeprüft; Preise und Zeitansätze anschließend ergänzen. Excel XLSX / XLS (BIFF8 sowie Excel 5.0/95 und älter): Blatt und Spalten zuordnen, Formeln und unklare Zeilen gesondert prüfen. PDF mit Textschicht: seitenweise Textprüfung ohne automatische Mengenübernahme. Im Importjournal wird der ausgelesene Text gespeichert; das Original-PDF bitte zusätzlich im DMS ablegen. Scan-Texterkennung Deutsch ist optional verfügbar; Scantexte bleiben gesperrte Prüfvorgänge. Noch offen: iPhone-Abnahme, GAEB 90/2000 (bitte als XML 3.3 exportieren), GAEB XML 3.0/3.1 und Nebenangebote X85.</p>${btn('Bisherigen Importmanager öffnen','legacy-import')}`)+panel('Vorhandene Arbeitskopien übernehmen',`<p>Alte Browserbestände werden erhalten. Eine Übernahme kopiert ausdrücklich gewählte Positionen in das aktuell ausgewählte Projekt. Anschließend neu prüfen und freigeben.</p>${table(['Arbeitskopie','Positionen','Übernahme'],legacy.map(w=>[esc(w.name),esc(w.positions?.length || 0),btn('In aktuelles Projekt kopieren','legacy-copy',w.id)]))}`);
+    return panel('LV in das aktuelle Projekt übernehmen',`<p>CSV: Pflichtspalten number;text;qty;unit. Optional: material;minutes;equipment;subcontract;groupPath;kind;changeNumber;discountPercent. GAEB DA XML 3.2/3.3: X81 Leistungsbeschreibung, X82 Kostenanschlag, X83 Angebotsaufforderung, X84 Angebotsabgabe und X86 Auftragserteilung mit normalen Mengenpositionen und bis fünf Titelstufen. GAEB 90 (D81, D82, D83, D84, D86) im DOS-Zeichensatz nach denselben Regeln. Einheitspreise aus X82/X84/X86 bzw. D82/D84/D86 werden nur als ungeprüfter Zielpreis übernommen; Positionen ohne Menge werden gesperrte Prüfvorgänge. Sonderpositionen und Vorbemerkungen werden mit Originalinhalt und Wandlungsvorschlag in die LV-/Vertragsprüfung übernommen. Offene Prüfungen sperren Angebote und Aufträge.</p><p>PDF bis 10 MB; CSV, GAEB XML, GAEB 90, XLSX und XLS (Excel 2.0 bis 2003) bis 1 MB.</p><label>LV-Datei<input id="dwp-import-file" type="file" accept=".csv,.xml,.x81,.x82,.x83,.x84,.x86,.d81,.d82,.d83,.d84,.d86,.xlsx,.xls,.pdf,application/pdf,text/csv,application/xml,text/xml,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label><label><input id="dwp-import-ocr" type="checkbox"> Scan-Texterkennung bei der nächsten PDF-Dateiauswahl (Deutsch)</label><p>Seiten mit weniger als 35 Textzeichen werden als Scan geprüft. Höchstens 20 Scanseiten; erkannte Texte immer am Original kontrollieren.</p><p id="dwp-import-progress" role="status" aria-live="polite"></p><button type="button" class="button button-secondary" data-dwp="cancel-import-read" hidden>Einlesen abbrechen</button><form id="dwp-import"><label>Format<select name="format" id="dwp-import-format"><option value="CSV">CSV</option><option value="GAEB XML">GAEB XML 3.2/3.3 (X81–X86)</option><option value="GAEB 90">GAEB 90 (D81–D86)</option><option value="Excel Prüfquelle">Excel XLSX / XLS</option><option value="PDF Prüfquelle">PDF-Text zur Prüfung</option></select></label><label>Quelle / Dateiname<input name="source" id="dwp-import-source" placeholder="Dateiname oder Herkunft"></label><div id="dwp-excel-controls"></div><label>Dateiinhalt<textarea name="csv" id="dwp-csv" rows="8" required placeholder="number;text;qty;unit;material;minutes&#10;010;Abdichtung;100;m²;15,50;10"></textarea></label><div class="dwp-actions">${btn('Vorschau prüfen','preview-import')}<button class="button button-primary" type="submit">In Projekt übernehmen</button></div></form><div id="dwp-import-preview"></div><p>GAEB-Texte werden als Klartext übernommen. Briefkopf, Textformatierung und PDF-Originale bleiben außerhalb dieser Positionsübernahme. Das eingelesene GAEB-XML bleibt im Importjournal erhalten. Alle Positionen bleiben ungeprüft; Preise und Zeitansätze anschließend ergänzen. Excel XLSX / XLS (BIFF8 sowie Excel 5.0/95 und älter): Blatt und Spalten zuordnen, Formeln und unklare Zeilen gesondert prüfen. PDF mit Textschicht: seitenweise Textprüfung ohne automatische Mengenübernahme. Im Importjournal wird der ausgelesene Text gespeichert; das Original-PDF bitte zusätzlich im DMS ablegen. Scan-Texterkennung Deutsch ist optional verfügbar; Scantexte bleiben gesperrte Prüfvorgänge. Noch offen: iPhone-Abnahme, GAEB 2000 (P8x, bitte als XML 3.3 oder GAEB 90 exportieren), GAEB XML 3.0/3.1 und Nebenangebote X85/D85.</p>${btn('Bisherigen Importmanager öffnen','legacy-import')}`)+panel('Vorhandene Arbeitskopien übernehmen',`<p>Alte Browserbestände werden erhalten. Eine Übernahme kopiert ausdrücklich gewählte Positionen in das aktuell ausgewählte Projekt. Anschließend neu prüfen und freigeben.</p>${table(['Arbeitskopie','Positionen','Übernahme'],legacy.map(w=>[esc(w.name),esc(w.positions?.length || 0),btn('In aktuelles Projekt kopieren','legacy-copy',w.id)]))}`);
   }
   function importJournal() {
-    return panel('Importjournal',table(['Quelle','Format','Übernahme','Original'],db.list('imports').map(r=>[esc(r.data.source),esc(r.data.format),esc(r.data.notes),(r.originalText?btn('Originaldaten anzeigen','import-original',r.id):'')+(r.originalText && ['CSV','GAEB XML'].includes(r.data.format)?btn('Übernommene Textquelle herunterladen','import-text-download',r.id):'')+(r.hasOriginalWorkbook?btn('Excel-Original herunterladen','workbook-download',r.id):'')])));
+    return panel('Importjournal',table(['Quelle','Format','Übernahme','Original'],db.list('imports').map(r=>[esc(r.data.source),esc(r.data.format),esc(r.data.notes),(r.originalText?btn('Originaldaten anzeigen','import-original',r.id):'')+(r.originalText && ['CSV','GAEB XML','GAEB 90'].includes(r.data.format)?btn('Übernommene Textquelle herunterladen','import-text-download',r.id):'')+(r.hasOriginalWorkbook?btn('Excel-Original herunterladen','workbook-download',r.id):'')])));
   }
   function importInput() {
     if(importRead)throw Error('Datei wird noch eingelesen. Bitte warten oder das Einlesen abbrechen.');
@@ -962,8 +962,10 @@
       const isXls=/\.xls$/i.test(file.name),isExcel=/\.xlsx?$/i.test(file.name),isPdf=/\.pdf$/i.test(file.name);
       if(!file.size)throw Error('Die gewählte Datei ist leer.');
       if(file.size>(isPdf?10_000_000:1_000_000))throw Error(isPdf?'PDF-Datei höchstens 10 MB.':'LV-Datei höchstens 1 MB.');
-      if(!/\.(csv|xml|x8[1-6]|xlsx|xls|pdf)$/i.test(file.name))throw Error('Bitte PDF, CSV, XLSX, XLS oder GAEB XML (X81–X86) wählen.');
-      let text='',excel;
+      if(/\.p8\d$/i.test(file.name))throw Error('GAEB 2000 (P81–P86) wird nicht direkt gelesen. Bitte im AVA-Programm als GAEB XML 3.3 oder GAEB 90 (D8x) exportieren.');
+      if(!/\.(csv|xml|x8[1-6]|d8[1-6]|xlsx|xls|pdf)$/i.test(file.name))throw Error('Bitte PDF, CSV, XLSX, XLS, GAEB XML (X81–X86) oder GAEB 90 (D81–D86) wählen.');
+      const isGaeb90=/\.d8[1-6]$/i.test(file.name);
+      let text='',excel,encoding='';
       if(isExcel){
         const bytes=new Uint8Array(await file.arrayBuffer());if(!active())return;
         const book=isXls?await window.DWPXlsImport.read(bytes,{signal:job.controller.signal}):window.DWPSpreadsheetImport.parse(bytes);
@@ -976,14 +978,17 @@
         },undefined,{signal:job.controller.signal,ocr:useOcr,ocrProgress:(page,total,value)=>{
           if(active())progress.textContent=`Texterkennung: Seite ${page} von ${total} · ${Math.round(value*100)} % …`;
         }}));
+      }else if(isGaeb90){
+        if(!window.DWPGaeb90Import)throw Error('GAEB-90-Leser fehlt. Bitte die Anwendung neu laden.');
+        ({text,encoding}=window.DWPGaeb90Import.decode(new Uint8Array(await file.arrayBuffer())));
       }else text=await file.text();
       if(!active())return;
       excelSource=excel || null;
       form.querySelector('#dwp-csv').value=text;form.querySelector('#dwp-csv').readOnly=isExcel || isPdf;
-      form.querySelector('#dwp-import-format').value=isExcel?'Excel Prüfquelle':isPdf?'PDF Prüfquelle':/\.(xml|x8[1-6])$/i.test(file.name)?'GAEB XML':'CSV';
+      form.querySelector('#dwp-import-format').value=isExcel?'Excel Prüfquelle':isPdf?'PDF Prüfquelle':isGaeb90?'GAEB 90':/\.(xml|x8[1-6])$/i.test(file.name)?'GAEB XML':'CSV';
       form.querySelector('#dwp-import-source').value=file.name;
       if(isExcel)excelControls();
-      progress.textContent=useOcr&&isPdf?'PDF eingelesen. Erkannte Texte am Original prüfen; anschließend Vorschau prüfen.':'Datei eingelesen. Bitte Vorschau prüfen.';
+      progress.textContent=useOcr&&isPdf?'PDF eingelesen. Erkannte Texte am Original prüfen; anschließend Vorschau prüfen.':isGaeb90?`GAEB 90 eingelesen (Zeichensatz ${encoding}). Umlaute in der Vorschau kontrollieren.`:'Datei eingelesen. Bitte Vorschau prüfen.';
     }catch(error){
       if(active()){progress.textContent='Datei konnte nicht eingelesen werden. Bitte erneut auswählen.';fileInput.value='';showError(error);}
     }finally{
@@ -996,13 +1001,15 @@
     download(record.workbookName || 'LV.xlsx',bytes,/\.xls$/i.test(record.workbookName || '')?'application/vnd.ms-excel':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   }
   function importSource(input,report) {
-    return {source:input.source || input.format,format:input.format,title:'LV-Import '+(input.source || input.format),findings:report.findings,originalText:['CSV','GAEB XML','PDF Prüfquelle'].includes(input.format)?input.text:input.format==='Excel Prüfquelle'?JSON.stringify(excelSource.book):'',originalWorkbook:input.workbook,workbookName:excelSource?.name,mapping:input.format==='Excel Prüfquelle'?{sheet:input.sheet,header:input.header,columns:input.mapping}:undefined};
+    return {source:input.source || input.format,format:input.format,title:'LV-Import '+(input.source || input.format),findings:report.findings,originalText:['CSV','GAEB XML','GAEB 90','PDF Prüfquelle'].includes(input.format)?input.text:input.format==='Excel Prüfquelle'?JSON.stringify(excelSource.book):'',originalWorkbook:input.workbook,workbookName:excelSource?.name,mapping:input.format==='Excel Prüfquelle'?{sheet:input.sheet,header:input.header,columns:input.mapping}:undefined};
   }
   function downloadImportText(record) {
-    if(record?.module!=='imports' || record.projectId!==db.data.selectedProject || !record.originalText || !['CSV','GAEB XML'].includes(record.data.format))throw Error('Import-Textquelle nicht verfügbar.');
-    const csv=record.data.format==='CSV',extension=csv?'csv':(window.DWPGaebImport?.extension?.(record.originalText) || 'x83');
+    if(record?.module!=='imports' || record.projectId!==db.data.selectedProject || !record.originalText || !['CSV','GAEB XML','GAEB 90'].includes(record.data.format))throw Error('Import-Textquelle nicht verfügbar.');
+    const csv=record.data.format==='CSV',extension=csv?'csv':record.data.format==='GAEB 90'?(window.DWPGaeb90Import?.extension?.(record.originalText) || 'd83'):(window.DWPGaebImport?.extension?.(record.originalText) || 'x83');
     // The saved, reviewed text is exported as UTF-8; it is not a byte copy of the selected file.
     const name=String(record.data.source || 'LV').split(/[\\/]/).pop().replace(/\.[^.]*$/,'').replace(/[^\p{L}\p{N}_.-]/gu,'_').slice(0,120) || 'LV';
+    // GAEB 90 wird wieder im DOS-Zeichensatz (CP850) mit CR/LF ausgegeben, damit AVA-Programme die Datei lesen können.
+    if(record.data.format==='GAEB 90')return download(name+'.'+extension,window.DWPGaeb90Import.encode(record.originalText),'application/octet-stream');
     download(name+'.'+extension,record.originalText,csv?'text/csv;charset=utf-8':'application/xml;charset=utf-8');
   }
   function excelControls(sheetIndex=0,headerRow) {
@@ -1020,6 +1027,10 @@
     if(input.format==='PDF Prüfquelle')return window.DWPPdfImport.report(input.text);
     if(input.format==='CSV')return {rows:csvRows(input.text),findings:[]};
     if(input.format==='Excel Prüfquelle')return window.DWPSpreadsheetImport.report(excelSource.book,input.sheet,input.header,input.mapping);
+    if(input.format==='GAEB 90'){
+      if(!window.DWPGaeb90Import)throw Error('GAEB-90-Leser fehlt. Bitte die Anwendung neu laden.');
+      return window.DWPGaeb90Import.report(input.text,{fileName:input.source});
+    }
     if(!window.DWPGaebImport)throw Error('GAEB-Parser fehlt. Bitte die Anwendung neu laden.');
     return window.DWPGaebImport.report(input.text);
   }

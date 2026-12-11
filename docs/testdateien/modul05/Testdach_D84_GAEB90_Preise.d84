@@ -1,0 +1,36 @@
+T0                                                                        000001
+T1Angebot Dachberarbeitung Testgeb„ude                                   000002
+T9                                                                        000003
+00        84L                                                 1122PPPP090 000004
+01Testgeb„ude Dachberarbeitung                                           000005
+02Flachdach Testgeb„ude                                                   000006
+03Muster Immobilien KG                                                    000007
+060                                                                       000008
+08EUR                                                                     000009
+1101       N                                                              000010
+12Dachberarbeitung                                                       000011
+110101     N                                                              000012
+12Flachdach                                                               000013
+2101010001 NNN         00000008000Stc                                    000014
+2301010001 0000060393  000000483144                                       000015
+25NOTšBERLUFE liefern und herstellen                                     000016
+26   Notberl„ufe im Bereich der Kehllinien nachtr„glich                  000017
+26   einbauen.                                                            000018
+2101010002 NNN         00000600000m                                       000019
+2301010002 0000003630  000002178000                                       000020
+25Folienn„hte der Dachfl„che teilweise mit Folienstreifen PVC berarbeit  000021
+25en                                                                      000022
+26   Streifenzuschnitt ca. 20 cm, Fl„che ca. 11.000 mı                    000023
+2101010003 NNN         00000002000m2                                      000024
+2301010003 0000010000  000000025000                                       000025
+25Bitumenbahn Ausbesserung                                                000026
+26   absichtlich falscher Gesamtbetrag                                    000027
+2101010004 GNN001      00000001000Stc                                    000028
+2301010004 0000320650  000000320650                                       000029
+25Pauschal fr Anschlussnacharbeiten im Bereich Attika                    000030
+20                                                                        000031
+26   Hinweis:                                                             000032
+26   Fr den Altbestand wird keine Dichtigkeitsgew„hr bernommen.         000033
+310101                                                                    000034
+3101                                                                      000035
+99                                                                 00004  000036
