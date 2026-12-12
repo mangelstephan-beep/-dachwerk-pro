@@ -5,6 +5,16 @@ const values={year:2026,headcount:2,weeklyHours:40,leaveDays:30,sickDays:10,trai
 const c=capacity(values);assert.equal(c.weekdays,261);assert.equal(c.holidayDays,1);assert.equal(c.productiveHours,3096);
 assert.equal(capacity({...values,year:2024,holidayDates:''}).weekdays,262);
 for(const invalid of [{holidayDates:'2026-02-30'},{holidayDates:'2025-01-01'},{headcount:0},{weeklyHours:0},{leaveDays:999},{nonproductivePercent:100},{year:1999}])assert.throws(()=>capacity({...values,...invalid}),/ungültig|überschreiten|gültige/);
+// Bundesland: gesetzliche Feiertage automatisch, manuelle Daten als Zusatz, Wochenenden und Doppelte nur einmal.
+const base={...values,holidayDates:''};
+const hb=capacity({...base,holidayState:'HB'});assert.equal(hb.holidayState,'HB');assert.equal(hb.holidayDays,7,'Bremen 2026: 7 Feiertage Mo–Fr (3.10., 31.10., 26.12. fallen auf Samstag)');assert.equal(hb.availableDays,261-7-45);
+assert.equal(capacity({...base,holidayState:'BY'}).holidayDays,9,'Bayern 2026: zusätzlich Hl. Drei Könige und Fronleichnam; Allerheiligen ist Sonntag');
+const extra=capacity({...base,holidayState:'HB',holidayDates:'2026-01-01\n2026-02-16'});assert.equal(extra.holidayDays,8);assert.equal(extra.holidayDates,'2026-01-01\n2026-02-16');
+assert.equal(capacity({...base,holidayState:''}).holidayDays,0,'ohne Bundesland nur manuelle Feiertage');
+assert.equal(capacity(values).holidayState,'','ältere Fassungen ohne Bundesland bleiben gültig');
+assert.throws(()=>capacity({...base,holidayState:'XX'}),/Bundesland/);
+const ui=require('node:fs').readFileSync(require('node:path').join(__dirname,'project-workflows.js'),'utf8');
+assert.match(ui,/name="holidayState">\$\{stateOptions\}/);assert.match(ui,/Zusätzliche regionale Feiertage/);
 (async()=>{
  const repo=memoryRepository(),actor={id:'admin',name:'Stephan',role:'admin',tenantId:'capacity-test'};
  const run=async(method,args,projectId)=>execute(repo,actor,{method,args,projectId,revision:(await repo.read(actor.tenantId)).state.revision});
