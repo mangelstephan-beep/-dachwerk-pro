@@ -869,6 +869,9 @@
         if(members.length<2)add(members[0],'choice-single',`Wahlgruppe ${group} enthält nur eine Position.`,'Fehlende Grund- oder Alternativposition ergänzen oder Wahlgruppe entfernen.');
         else if(!members.some(r=>r.data.kind==='Grundposition'))add(members[0],'choice-base',`Wahlgruppe ${group} ohne Grundposition.`,'Grundposition bestimmen; Alternativen werden nur auf Anordnung des Auftraggebers ausgeführt.');
       }
+      // Materialverträglichkeit über alle Positionen (lv-pruefhilfe.js): z. B. PVC-P und Bitumen, Kupfer und Zink.
+      const hilfe=typeof module!=='undefined' && module.exports?require('./lv-pruefhilfe.js'):root.DWPLvPruefhilfe;
+      if(hilfe)for(const c of hilfe.compatibility(lv.map(r=>({id:r.id,number:r.data.number,text:r.data.text,section:r.data.section,groupPath:r.data.groupPath,materialName:this.get(r.data.materialId)?.data.name}))))add(this.get(c.positionId),c.code,c.finding+' Betroffene Positionen: '+c.number+'.',c.question);
       return findings;
     }
     contractReview() {
