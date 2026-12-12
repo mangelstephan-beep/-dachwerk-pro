@@ -340,7 +340,7 @@
     const groups=hilfe.regelwerk(db.list('lv').map(r=>({number:r.data.number,text:r.data.text,section:r.data.section,groupPath:r.data.groupPath,materialName:db.get(r.data.materialId)?.data.name})),rows);
     const intro='<p>Aus den Leistungstexten erkennt DWP die betroffenen Themen und stellt vorab die passenden Regeln aus dem Normen- und Regelwerksregister (Modul 33) zusammen: VOB, BGB, DIN-Normen, ZVDH-Fachregeln mit Flachdachrichtlinie sowie DGUV-Vorschriften und Arbeitsschutzregeln. So weiß der Bearbeiter vor der Kalkulation, worauf es ankommt. Volltexte bleiben beim Herausgeber; die Checkliste ersetzt keine fachliche Einzelprüfung.</p>';
     if(!groups.length)return panel('Regelwerks-Checkliste zum LV',intro+'<p>Noch keine LV-Positionen mit Leistungstext im Projekt.</p>');
-    const entry=e=>`${e.quelle?`<a href="${esc(e.quelle)}" target="_blank" rel="noopener noreferrer">${esc(e.kennung)}</a>`:esc(e.kennung)}<br><small>${esc(e.titel)} · ${esc(e.ausgabe || 'Ausgabe prüfen')} · ${esc(e.status || '')}</small>`;
+    const entry=e=>`${e.quelle?`<a href="${esc(e.quelle)}" target="_blank" rel="noopener noreferrer">${esc(e.kennung)}</a>`:esc(e.kennung)}<br><small>${esc([e.titel,e.ausgabe || 'Ausgabe prüfen',e.status].filter((v,i,a)=>v && a.indexOf(v)===i).join(' · '))}</small>`;
     return panel('Regelwerks-Checkliste zum LV',intro+table(['Thema','Positionen','Zu beachten'],groups.map(g=>[esc(g.topic),esc(g.positions.filter(Boolean).join(', ')),g.entries.map(entry).join('<br>')]))+`<div class="dwp-actions">${btn('Normenregister öffnen','open','knowledge')}</div>`);
   }
   const normStatusClass=n=>!n.belegt?'status-amber':/Entwurf|Überarbeitung|Novelle|Neufassung|abgleichen|Abgleich/i.test(n.status)?'status-amber':'status-green';
