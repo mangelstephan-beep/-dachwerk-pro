@@ -148,11 +148,36 @@
     pricelists:'Betriebsweite Preislisten und DATANORM-Bestände mit Preisstand und Quelle.',
     personnel:'Betriebsweite Personalstammdaten mit Kostensätzen und Qualifikationen.'
   };
+  // Live-Deckungsbeitrag: bleibt in LV, Kalkulation und EFB oben sichtbar und rechnet
+  // ungespeicherte Eingaben der geöffneten LV-Position mit (Vorschau, nichts wird gespeichert).
+  const LIVE_DB_MODULES=['lv','calculation','efb'];
+  const percentText=n=>Number(n || 0).toLocaleString('de-DE',{minimumFractionDigits:1,maximumFractionDigits:1})+' %';
+  function liveContribution(preview=null,note='') {
+    const d=db.contributionSummary(preview);
+    if(!d.revenue)return `<div id="dwp-db-live" class="dwp-db-live" role="status" aria-live="polite"><span class="dwp-db-live-empty">Deckungsbeitrag erscheint, sobald eine Grundposition mit Menge und Preis kalkuliert ist.</span><em id="dwp-db-live-note">${esc(note)}</em></div>`;
+    const item=(label,value,sub,cls='')=>`<span class="dwp-db-live-item${cls}"><small>${esc(label)}</small><strong>${value}</strong><small>${sub}</small></span>`;
+    return `<div id="dwp-db-live" class="dwp-db-live" role="status" aria-live="polite">${item('Angebot netto',money(d.revenue),esc(String(d.hours).replace('.',','))+' h')}${item('Rohertrag',percentText(d.grossPercent),money(d.gross),d.gross<0?' is-negative':'')}${item('Deckungsbeitrag',money(d.contribution),percentText(d.percent)+' · '+money(d.perHour)+'/h',d.contribution<0?' is-negative':'')}<em id="dwp-db-live-note">${esc(note)}</em></div>`;
+  }
+  function updateLiveContribution() {
+    const bar=main.querySelector('#dwp-db-live');if(!bar)return;
+    const form=main.querySelector('#dwp-record'),isLv=form?.elements.module?.value==='lv';
+    try {
+      let preview=null;
+      if(isLv) {
+        const values=Object.fromEntries(new FormData(form));
+        core.definitions.lv.fields.filter(f=>f.type==='checkbox').forEach(f=>values[f.key]=Boolean(form.elements.namedItem(f.key)?.checked));
+        preview={id:editing,data:db.previewPositionData(values)};
+      }
+      bar.outerHTML=liveContribution(preview,isLv && state.unsavedChanges?'inkl. ungespeicherter Eingabe':'');
+    }catch(e) {
+      const note=bar.querySelector('#dwp-db-live-note');if(note)note.textContent='Vorschau angehalten: '+(e.message || e);
+    }
+  }
   function header(name) {
     const mod=core.definitions[current], isGlobal=mod?.scope==='global' && !['customers','projects'].includes(current);
     const subtitle=moduleSubtitles[current] || (isGlobal?'Betriebsweite Stammdaten für alle Projekte.':'Gemeinsame Projektakte mit nachvollziehbaren Freigaben und Dokumentfassungen.');
     const context=isGlobal?`<p class="dwp-global-note"><strong>Betriebsweite Stammdaten</strong> · Kein Projekt erforderlich. Einträge stehen in allen Projekten zur Verfügung.</p>`:projectBar();
-    return `<nav class="dwp-module-navigation" aria-label="Modulnavigation">${btn('← Zurück','module-back')}${btn('Alle Module','open','dashboard')}<a class="button button-secondary" data-dwp="direct-link" href="${esc(moduleUrl(current).href)}">Direktlink</a></nav><header class="page-header"><div><span class="eyebrow">DachWerk Pro · Verbundene Arbeitsmodule</span><h1 tabindex="-1">${esc(name)}</h1><p>${esc(subtitle)}</p></div><div class="header-actions">${btn('Workflow','open','workflow')}${btn('Zugriff und Nutzung','open','access')}${btn('Logbuch','open','audit')}${btn('Sicherung','open','backup')}</div></header><p class="dwp-local-note">Lokaler Testbetrieb · Daten bleiben in diesem Browser. Produktive Benutzerrechte, Cloud-Ablage und Schnittstellen sind noch nicht freigegeben.</p>${context}`;
+    return `<nav class="dwp-module-navigation" aria-label="Modulnavigation">${btn('← Zurück','module-back')}${btn('Alle Module','open','dashboard')}<a class="button button-secondary" data-dwp="direct-link" href="${esc(moduleUrl(current).href)}">Direktlink</a>${LIVE_DB_MODULES.includes(current) && db.project()?liveContribution():''}</nav><header class="page-header"><div><span class="eyebrow">DachWerk Pro · Verbundene Arbeitsmodule</span><h1 tabindex="-1">${esc(name)}</h1><p>${esc(subtitle)}</p></div><div class="header-actions">${btn('Workflow','open','workflow')}${btn('Zugriff und Nutzung','open','access')}${btn('Logbuch','open','audit')}${btn('Sicherung','open','backup')}</div></header><p class="dwp-local-note">Lokaler Testbetrieb · Daten bleiben in diesem Browser. Produktive Benutzerrechte, Cloud-Ablage und Schnittstellen sind noch nicht freigegeben.</p>${context}`;
   }
   function shell(name,body) {
     subpage=!renderingModule;
@@ -162,6 +187,7 @@
     window.DWPBerichteView?.hydrate(main);
     if(window.DWPRemote?.active)main.querySelector('.dwp-local-note').textContent='Zentrale Projektakte · Änderungen nach Serverspeicherung. Anmeldungen und Modulaufrufe werden protokolliert.';
     state.unsavedChanges=false;
+    updateLiveContribution();
     main.querySelector('h1')?.focus({preventScroll:true});
   }
   function showError(e) {const el=main.querySelector('#dwp-error');if(el){el.textContent=e.message || String(e);el.scrollIntoView({block:'nearest'});}}
@@ -258,7 +284,7 @@
     form.elements.useDetailedMaterials.checked=true;
     form.elements.useEfbRates.checked=true;
     form.elements.efbWage.value='62';
-    state.unsavedChanges=true;
+    state.unsavedChanges=true;updateLiveContribution();
     form.querySelector('.dwp-blanko-material').scrollIntoView({block:'start'});
     form.elements.materialName1.focus({preventScroll:true});
     notice('Vier Materialansätze und 62 €/h vorbereitet. Zuschläge prüfen und speichern.');
@@ -320,7 +346,7 @@
     else if(e.unit.value.trim()!==v.unit)hints.push(`Einheit abweichend: Position ${e.unit.value.trim()}, Katalog ${v.unit}. Werte umrechnen.`);
     if(e.materialId?.value)hints.push('Ein Materialartikel ist gewählt; dessen Preis hat Vorrang vor dem Materialansatz.');
     if(e.useDetailedMaterials?.checked)hints.push('Vier Materialansätze sind aktiv; der pauschale Materialansatz wird dann nicht verwendet.');
-    state.unsavedChanges=true;
+    state.unsavedChanges=true;updateLiveContribution();
     notice(`Katalogwerte ${v.catalogRef} eingetragen. ${hints.join(' ')} Mit „Speichern“ übernehmen.`);
   }
   function lvTreePanel() {
@@ -1434,7 +1460,7 @@
         if(state.unsavedChanges&&!confirm('Ungespeicherte Eingaben verwerfen?'))return;
         const values=db.serviceLvValues(id);delete values.catalogRef;
         state.unsavedChanges=false;openModule('lv');lvPrefill={...values,number:nextLvNumber(),qty:''};records(core.definitions.lv);
-        const form=main.querySelector('#dwp-record');state.unsavedChanges=true;
+        const form=main.querySelector('#dwp-record');state.unsavedChanges=true;updateLiveContribution();
         form?.scrollIntoView({block:'start'});form?.elements.qty.focus({preventScroll:true});
         notice('Baustein vorbelegt. Menge und Positionsnummer prüfen, dann speichern.');
       }
@@ -1508,6 +1534,7 @@
   for(const eventName of ['input','change'])main.addEventListener(eventName,event=>{
     const form=event.target.form,confirmation=form?.elements.namedItem('approveImportedPrice');
     if(form?.id==='dwp-record' && confirmation && event.target!==confirmation)confirmation.checked=false;
+    if(form?.id==='dwp-record' && form.elements.module?.value==='lv'){state.unsavedChanges=true;updateLiveContribution();}
   });
   main.addEventListener('input',event=>{
     if(event.target.id==='dwp-project-filter'){

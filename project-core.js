@@ -724,19 +724,35 @@
       const systemRows=[...systems.values()].map(g=>({...g,state:g.unsuitable?'Nicht geeignet':g.open?'Nachweis offen':'Alle Artikel nachgewiesen'})).sort((a,b)=>a.system.localeCompare(b.system,'de'));
       return {asOf,rows,systems:systemRows,counts:{blocking:rows.filter(r=>r.blocking.length).length,expiring:rows.filter(r=>r.hints.some(h=>/^Preisbindung endet/.test(h))).length,jumps:rows.filter(r=>r.hints.some(h=>/^Preissprung/.test(h))).length}};
     }
-    calculation() {
-      const positions=this.list('lv').map(r=>this.position(r));
+    // preview: optionale, noch nicht gespeicherte LV-Position {id,data} – ersetzt die gleichnamige
+    // Position oder kommt als neue hinzu. Wird nur für die Live-Anzeige genutzt, nie gespeichert.
+    calculation(preview=null) {
+      let records=this.list('lv');
+      if(preview?.data) {
+        const rec={id:preview.id || 'dwp-preview',module:'lv',data:preview.data};
+        records=preview.id && records.some(r=>r.id===preview.id)?records.map(r=>r.id===preview.id?rec:r):[...records,rec];
+      }
+      const positions=records.map(r=>this.position(r));
       const included=positions.filter(p=>!['Bedarfsposition','Alternativposition'].includes(p.kind));
       const sum=k=>round(included.reduce((n,p)=>n+p.qty*p[k],0));
       return {positions,optionalNet:round(positions.filter(p=>p.kind==='Bedarfsposition').reduce((n,p)=>n+p.gp,0)),net:round(included.reduce((n,p)=>n+p.gp,0)),material:sum('material'),labor:sum('labor'),equipment:sum('equipment'),subcontract:sum('subcontract'),other:sum('other'),direct:sum('direct')};
     }
     // Deckungsbeitrag in Kurzform (Schema Angebotssumme – Material – Fremdleistung = Roherlös – Lohn = DB).
     // Grundpositionen ohne Bedarfs-/Alternativpositionen; Lohn = Stunden × Stundenkostensatz der Position.
-    contributionSummary() {
-      const c=this.calculation(),included=c.positions.filter(p=>!['Bedarfsposition','Alternativposition'].includes(p.kind));
+    // Formularwerte einer LV-Position wie beim Speichern umwandeln, aber ohne Pflichtfeldprüfung.
+    previewPositionData(values={}) {
+      const data={};
+      for(const field of definitions.lv.fields) {
+        const value=field.key==='subcontractMarkup' && values.useNuMarkup===true && values[field.key]===undefined?15:values[field.key];
+        data[field.key]=field.type==='number'?num(value):field.type==='checkbox'?Boolean(value):String(value ?? '').trim();
+      }
+      return data;
+    }
+    contributionSummary(preview=null) {
+      const c=this.calculation(preview),included=c.positions.filter(p=>!['Bedarfsposition','Alternativposition'].includes(p.kind));
       const hours=round(included.reduce((n,p)=>n+p.qty*p.totalMinutes,0)/60);
       const other=round(c.equipment+c.other),gross=round(c.net-c.material-c.subcontract-other),contribution=round(gross-c.labor);
-      return {revenue:c.net,material:c.material,subcontract:c.subcontract,other,gross,labor:c.labor,contribution,percent:c.net?round(contribution/c.net*100):0,hours,perHour:hours?round(contribution/hours):0,grossPerHour:hours?round(gross/hours):0};
+      return {revenue:c.net,material:c.material,subcontract:c.subcontract,other,gross,grossPercent:c.net?round(gross/c.net*100):0,labor:c.labor,contribution,percent:c.net?round(contribution/c.net*100):0,hours,perHour:hours?round(contribution/hours):0,grossPerHour:hours?round(gross/hours):0};
     }
     // Modul 08: Daten für EFB-Preis 221/222/223 aus der freigegebenen Kalkulationslogik.
     // Ergebnis ist eine Übertragungshilfe für die Formblätter des Auftraggebers, kein amtliches Formular.
