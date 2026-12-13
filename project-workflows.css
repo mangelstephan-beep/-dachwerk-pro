@@ -110,3 +110,15 @@
 
 /* Berichte aus den automatischen Prüfläufen (berichte-view.js) */
 .dwp-bericht-list{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:12px}.dwp-bericht{border:1px solid #d9e3de;border-radius:10px;padding:14px;background:#fff}.dwp-bericht.is-open{border-color:#2f7d55;box-shadow:0 0 0 1px #2f7d55 inset}.dwp-bericht-head{display:flex;gap:14px;justify-content:space-between;align-items:flex-start;flex-wrap:wrap}.dwp-bericht-head>div:first-child{flex:1 1 320px}.dwp-bericht-head p{margin:6px 0 0}.dwp-bericht-head .dwp-actions{margin-top:0}.dwp-bericht-body{margin-top:14px;border-top:1px solid #e4ebe7;padding-top:6px;overflow-wrap:anywhere}.dwp-bericht-body h3{font-size:19px;margin:22px 0 8px}.dwp-bericht-body h4{font-size:16px;margin:18px 0 6px}.dwp-bericht-body h5,.dwp-bericht-body h6{font-size:14px;margin:14px 0 4px}.dwp-bericht-body ul,.dwp-bericht-body ol{padding-left:22px;line-height:1.55}.dwp-bericht-body li{margin:3px 0}.dwp-bericht-task{list-style:none;margin-left:-20px}.dwp-bericht-body .data-table-wrap{overflow-x:auto;margin:10px 0}.dwp-bericht-table td,.dwp-bericht-table th{vertical-align:top;font-size:13px}.dwp-bericht-body blockquote{margin:10px 0;padding:8px 12px;border-left:4px solid #b9d6c5;background:#f4faf6}.dwp-bericht-body code{background:#eef3f0;padding:1px 4px;border-radius:4px}.dwp-bericht-compact li{border-bottom:1px solid #e4ebe7;padding-bottom:10px}.dwp-bericht-compact li:last-child{border-bottom:0}@media(max-width:600px){.dwp-bericht-head .button{flex:1;min-height:44px}.dwp-bericht-table{min-width:560px}}
+
+/* Live-Deckungsbeitrag in LV, Kalkulation und EFB – Teil der klebenden Modulnavigation */
+.dwp-db-live{flex-basis:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 16px;align-items:start;padding:8px 12px;border-radius:8px;background:#15271e;color:#fff;font-size:13px;line-height:1.25}
+.dwp-db-live-item{display:flex;flex-direction:column;min-width:0}
+.dwp-db-live strong{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dwp-workspace .dwp-db-live small{display:block;color:#b8cdc1;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dwp-db-live .is-negative strong{color:#ff9b8f}
+.dwp-db-live-empty{grid-column:1/-1;color:#d6e4dc}
+.dwp-db-live em{grid-column:1/-1;font-size:11px;font-style:normal;color:#f6d47a}
+.dwp-db-live em:empty{display:none}
+@media(max-width:650px){.dwp-db-live{gap:2px 8px;padding:6px 8px}.dwp-db-live strong{font-size:15px}}
+@media print{.dwp-db-live{display:none}}
