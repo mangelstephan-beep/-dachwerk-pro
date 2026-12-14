@@ -643,6 +643,45 @@
       const blocked=report.issues.filter(i=>requirements.includes(i.module));
       if(blocked.length)throw Error('Projektübergabe noch nicht möglich: '+blocked.map(i=>i.message).join(' '));
     }
+    // Testprojekt Mustermann (nur Modultest/lokale Testumgebung): spielt den Ablauf aus dem Video ein,
+    // mit stimmiger Datumsfolge rückwärts ab heute. Absichtlich offen für die Abnahme der Module 27–30:
+    // Schlussrechnung überfällig (Mahnwesen) und Material-Eingangsrechnung ER-4711 unbezahlt (Zahlungsausgang).
+    seedTestProject(today=berlinDay()) {
+      const NAME='Flachdachsanierung Mustermann (Testprojekt)';
+      if(this.list('projects').some(r=>r.data.name===NAME))throw Error('Das Testprojekt Mustermann ist bereits angelegt.');
+      const day=n=>addDays(today,-n),ok={status:'Freigegeben',owner:'admin'};
+      const backdate=(id,n,extra={})=>this.transaction('Testprojekt: Belegdatum gesetzt',this.get(id).module,id,d=>{const r=d.records.find(x=>x.id===id);r.createdAt=day(n)+'T08:00:00.000Z';Object.assign(r.data,extra);});
+      this.settings({wageBase:37.5,wageFactor:1.85});
+      const customer=this.save('customers',{name:'Max Mustermann',customerType:'Privatkunde',contact:'Max Mustermann',contactRole:'Auftraggeber',address:'Musterstraße 1',postalCode:'12345',location:'Musterdorf',country:'DE',phone:'0421 000000',email:'max@mustermann.example'});
+      backdate(customer.id,13);
+      const project=this.save('projects',{name:NAME,customerId:customer.id,address:'Musterstraße 1, 12345 Musterdorf',costCenter:'KST-MUSTER-TEST',phase:'Erfassung'});
+      backdate(project.id,13);
+      const employee=this.list('personnel').find(r=>r.data.number==='P-MUSTER') || this.save('personnel',{name:'Dachdecker Kolonne Muster',number:'P-MUSTER',employment:'Arbeiter',wage:37.5,role:'Dachdecker'});
+      const visit=this.schedule(employee.id,{projectId:project.id,start:day(13),end:day(13),task:'Besuchstermin Flachdach Mustermann'});
+      this.respondSchedule(employee.id,visit.id,{answer:'Zugesagt',note:'Vor Ort 9 Uhr'});
+      const finding=this.save('technical',{title:'Bestandsaufnahme Flachdach',finding:'Bitumenabdichtung 100 m² versprödet, Blasenbildung, Anschlüsse undicht',blocking:true});
+      this.save('technical',{...finding.data,decision:'Sanierung: neue zweilagige Abdichtung 100 m² inkl. Anschlüsse'},{id:finding.id,status:'Erledigt',owner:'admin'});
+      this.advancePhase('Kalkulation');
+      this.save('lv',{number:'01.01.0010',section:'01 Flachdach',text:'Flachdachsanierung: Altabdichtung vorbereiten, Dampfsperre, Dämmung und zweilagige Bitumenabdichtung inkl. Anschlüsse',qty:100,unit:'m²',material:35,minutes:90,useTargetPrice:true,targetEp:80},ok);
+      const offer=this.issue('offers');backdate(offer.id,12);
+      const order=this.save('orders',{title:'Auftrag Flachdach Mustermann',offerId:offer.id,date:day(11),lumpSum:true,orderNumber:'Mündlich '+day(11).split('-').reverse().join('.')},ok);
+      backdate(order.id,11);
+      this.advancePhase('Beauftragt');
+      const invoice=(n,days,options)=>{const r=this.issue('invoices',{orderId:order.id,paymentDays:days,...options});backdate(r.id,n,{invoiceDate:day(n),dueDate:addDays(day(n),days)});return this.get(r.id);};
+      const az=invoice(10,14,{invoiceType:'Abschlagsrechnung',percentage:25});
+      this.save('payments',{title:'Zahlung AZ',invoiceId:az.id,direction:'Zahlungseingang',date:day(8),amount:az.data.gross},ok);
+      this.save('safety',{title:'Absturzsicherung',hazard:'Dachkante Flachdach',measure:'Seitenschutz / Attikageländer',blocking:true,date:day(9)},{status:'Erledigt',owner:'admin'});
+      this.advancePhase('Ausführung');
+      this.save('incoming',{title:'Material Flachdach',supplier:'Dachbaustoffhandel Muster GmbH',invoiceNumber:'ER-4711',date:day(9),net:3500,tax:19,includeInCosts:true},ok);
+      for(const [n,hours] of [[9,60],[8,50],[7,40]])this.save('times',{title:'Flachdach '+day(n),date:day(n),employeeId:employee.id,hours,rate:37.5,work:'Flachdachsanierung Mustermann'},ok);
+      const tr=invoice(6,14,{invoiceType:'Teilrechnung',percentage:50});
+      this.save('payments',{title:'Zahlung TR',invoiceId:tr.id,direction:'Zahlungseingang',date:day(4),amount:tr.data.gross},ok);
+      this.advancePhase('Abnahme');
+      const acceptance=this.save('acceptance',{title:'Abnahme Flachdach Mustermann',date:day(5),participants:'AG Max Mustermann, AN Stephan Mangel',result:'Abgenommen',signer:'Max Mustermann'},ok);
+      this.sign(acceptance.id,{signer:'Max Mustermann (AG)',strokes:[[[0.1,0.6],[0.25,0.3],[0.4,0.62],[0.55,0.28],[0.7,0.6]]]});
+      const sr=invoice(5,3,{});
+      return {projectId:project.id,az:az.data.number,tr:tr.data.number,sr:sr.data.number,srDue:sr.data.dueDate};
+    }
     advancePhase(phase) {
       if(!this.project())throw Error('Projekt auswählen.');
       this.assertPhase(phase);
