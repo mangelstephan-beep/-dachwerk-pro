@@ -234,13 +234,19 @@
   const capacity=values=>{
     const v=Object.fromEntries(['year','headcount','weeklyHours','leaveDays','sickDays','trainingDays','nonproductivePercent'].map(k=>[k,num(values[k])]));
     if(!Number.isInteger(v.year)||v.year<2000||v.year>2100||v.headcount<=0||v.headcount>10000||v.weeklyHours<=0||v.weeklyHours>120||['leaveDays','sickDays','trainingDays'].some(k=>v[k]<0)||v.nonproductivePercent<0||v.nonproductivePercent>=100)throw Error('Produktivstundenmodell enthält ungültige Werte.');
-    const holidays=[...new Set(String(values.holidayDates || '').split(/[\s,;]+/).filter(Boolean))];
-    for(const date of holidays)if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date.slice(0,4)!==String(v.year)||Number.isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error('Feiertage müssen gültige Daten des gewählten Jahres sein.');
+    // Gesetzliche Feiertage kommen aus dem gewählten Bundesland; holidayDates sind zusätzliche regionale Feiertage.
+    // Ohne Bundesland (alte Fassungen oder „nur manuell“) zählen nur die eingetragenen Daten.
+    const holidayState=String(values.holidayState ?? '').trim();
+    if(holidayState && !Object.hasOwn(holidayStates,holidayState))throw Error('Bundesland für Feiertage ungültig.');
+    const manual=[...new Set(String(values.holidayDates || '').split(/[\s,;]+/).filter(Boolean))];
+    for(const date of manual)if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date.slice(0,4)!==String(v.year)||Number.isNaN(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date)throw Error('Feiertage müssen gültige Daten des gewählten Jahres sein.');
+    const legal=holidayState?holidays(v.year,holidayState).map(h=>h.date):[];
+    const all=[...new Set([...legal,...manual])];
     let weekdays=0;for(let day=new Date(Date.UTC(v.year,0,1));day.getUTCFullYear()===v.year;day.setUTCDate(day.getUTCDate()+1))if(day.getUTCDay()!==0&&day.getUTCDay()!==6)weekdays++;
-    const holidayDays=holidays.filter(d=>![0,6].includes(new Date(d).getUTCDay())).length;
+    const holidayDays=all.filter(d=>![0,6].includes(new Date(d).getUTCDay())).length;
     const availableDays=weekdays-holidayDays-v.leaveDays-v.sickDays-v.trainingDays;
     if(availableDays<=0)throw Error('Ausfalltage überschreiten die verfügbaren Arbeitstage.');
-    return {...v,holidayDates:holidays.sort().join('\n'),weekdays,holidayDays,availableDays,productiveHours:round(availableDays*(v.weeklyHours/5)*v.headcount*(1-v.nonproductivePercent/100))};
+    return {...v,holidayState,holidayDates:manual.sort().join('\n'),weekdays,holidayDays,availableDays,productiveHours:round(availableDays*(v.weeklyHours/5)*v.headcount*(1-v.nonproductivePercent/100))};
   };
   const empty = () => ({schema:1, revision:0, selectedProject:null, settings:{wage:55,agk:0,profit:10,tax:19,company:'DachWerk Pro',address:''}, records:[], audit:[]});
   const uid = () => root.crypto?.randomUUID?.() || `dwp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
