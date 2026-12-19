@@ -71,7 +71,7 @@
     ['defects','Fotos und Mängel','defects',[title,f('component','Bauteil'),f('positionId','LV-Position','position'),f('finding','Feststellung','textarea',true),f('remedy','Beseitigung / Erledigungsnachweis','textarea'),note]],
     ['times','Zeiten und Regie','site-docs',[title,date,f('employeeId','Mitarbeiter','employee',true),f('hours','Stunden','number',true),f('rate','Kostensatz je Stunde','number',true),f('work','Leistungsbeschreibung','textarea',true),f('customerConfirmation','Kundenbestätigung'),f('billable','Als Stundenlohnarbeit (Regie) abrechnen','checkbox'),f('billingRate','Verrechnungssatz je Stunde netto (Regie)','number'),note]],
     ['subcontracts','Fremdleistungen','services',[title,f('contractor','Nachunternehmer','text',true),cost,f('scope','Leistungsumfang','textarea',true),date,note]],
-    ['measurements','Aufmaß und Plan','measurements',[title,f('positionId','LV-Position','position',true),f('length','Länge / Anzahl','number',true),f('width','Breite / Faktor','number',true),f('factor','Wiederholungen','number',true),f('deduction','Abzug','number'),f('plan','Plan / Bauteil / Messnachweis'),date,note]],
+    ['measurements','Aufmaß und Plan','measurements',[title,f('positionId','LV-Position','position',true),f('length','Länge / Anzahl','number',true),f('width','Breite / Faktor','number',true),f('factor','Wiederholungen','number',true),f('deduction','Abzug','number'),f('plan','Plan / Bauteil / Messnachweis'),date,note,f('correctsMeasurementId','Ersetzt Aufmaß (nur Korrektur)','record'),f('correctionReason','Korrekturgrund','textarea')]],
     ['acceptance','Abnahme und Unterschrift','site-docs',[title,date,f('participants','Teilnehmer','text',true),f('result','Ergebnis','select',true,['Abgenommen','Mit Restpunkten','Abnahme verweigert']),f('remaining','Restleistungen / Vorbehalte','textarea'),f('signer','Unterzeichner'),note]],
     ['invoices','Ausgangsrechnungen','invoices',[]],
     ['incoming','Eingangsrechnungen','invoices',[title,f('supplier','Rechnungssteller','text',true),f('invoiceNumber','Belegnummer','text',true),date,f('net','Nettobetrag','number',true),f('tax','USt %','number',true),f('purchaseId','Bestellung','purchase'),f('subcontractId','NU-Kostenvorgang (ersetzt dessen Kostenansatz)','subcontract'),f('receipt','Lieferscheinnummer'),f('includeInCosts','Als Ist-Kosten erfassen','checkbox'),note]],
@@ -293,6 +293,26 @@
           for(const stroke of s.strokes)for(const p of stroke)if(!Array.isArray(p) || p.length!==2 || p.some(n=>typeof n!=='number' || !Number.isFinite(n) || n<0 || n>1))throw Error('Sicherung: Unterschrift ungültig.');
         }
       }
+      // Aufmaßkorrekturen bilden eine eindeutige Kette unveränderlicher,
+      // freigegebener Vorgänger. Auch beim Einlesen einer Sicherung prüfen.
+      const measurementById=new Map(data.records.filter(r=>r.module==='measurements').map(r=>[r.id,r]));
+      const corrected=new Set();
+      for(const r of measurementById.values()) {
+        const sourceId=r.data.correctsMeasurementId;
+        if(!sourceId)continue;
+        const source=measurementById.get(sourceId);
+        if(!source || source.status!=='Freigegeben' || source.projectId!==r.projectId || source.data.positionId!==r.data.positionId)throw Error('Aufmaßkorrektur: freigegebener Vorgänger derselben LV-Position erforderlich.');
+        if(!String(r.data.correctionReason || '').trim() || !String(r.data.plan || '').trim())throw Error('Aufmaßkorrektur: Grund und Messnachweis/Planstand erforderlich.');
+        if(corrected.has(sourceId))throw Error('Aufmaßkorrektur für diesen Vorgänger bereits vorhanden.');
+        corrected.add(sourceId);
+        const seen=new Set([r.id]);
+        let next=source;
+        while(next) {
+          if(seen.has(next.id))throw Error('Aufmaßkorrektur: zyklische Vorgängerkette.');
+          seen.add(next.id);
+          next=measurementById.get(next.data.correctsMeasurementId);
+        }
+      }
       const customerNumbers=new Set();
       for(const r of data.records)if(r.module==='customers' && r.data.customerNumber) {
         const key=String(r.data.customerNumber).toLowerCase();
@@ -425,6 +445,14 @@
       if(module==='services' && data.number && this.list('services').some(r=>r.id!==options.id && r.data.number===data.number)) throw Error(`Katalognummer ${data.number} ist bereits vergeben.`);
       if(module==='documents' && data.number && this.list('documents').some(r=>r.id!==options.id && r.data.number===data.number))throw Error('Dokumentnummer im Projekt bereits vergeben.');
       if(module==='measurements' && data.deduction>data.length*data.width*data.factor) throw Error('Der Abzug überschreitet die gemessene Menge.');
+      if(module==='measurements' && before?.data.correctsMeasurementId && data.correctsMeasurementId!==before.data.correctsMeasurementId)throw Error('Aufmaßkorrektur: Vorgänger bleibt im Korrekturvorgang gebunden.');
+      if(module==='measurements' && data.correctsMeasurementId) {
+        const source=this.get(data.correctsMeasurementId);
+        if(source?.module!=='measurements' || source.status!=='Freigegeben' || source.projectId!==projectId || source.data.positionId!==data.positionId)throw Error('Aufmaßkorrektur: freigegebener Vorgänger derselben LV-Position erforderlich.');
+        if(!data.correctionReason || !data.plan)throw Error('Aufmaßkorrektur: Grund und Messnachweis/Planstand erforderlich.');
+        if(this.list('measurements').some(r=>r.id!==options.id && r.data.correctsMeasurementId===source.id))throw Error('Aufmaßkorrektur für diesen Vorgänger bereits vorhanden.');
+      }
+      if(module==='measurements' && data.correctionReason && !data.correctsMeasurementId)throw Error('Aufmaßkorrektur: zu ersetzendes Aufmaß auswählen.');
       if(module==='operating' && data.productiveHours<=0) throw Error('Produktive Stunden müssen größer als null sein.');
       if(module==='diary' && data.progress>100) throw Error('Bautenstand höchstens 100 %.');
       if(['incoming'].includes(module) && data.tax>100) throw Error('Ungültiger Umsatzsteuersatz.');
@@ -938,8 +966,14 @@
       for(const r of this.list('invoices').filter(r=>r.status==='Freigegeben'))for(const p of r.data.positions || [])if(p.kind==='Stundenlohnarbeit')billed.set(p.id,round((billed.get(p.id) || 0)+p.qty));
       return this.list('times').filter(r=>r.status==='Freigegeben' && r.data.billable).map(r=>({...r,open:round(r.data.hours-(billed.get(r.id) || 0))})).filter(r=>r.open>0);
     }
+    activeMeasurements(positionId) {
+      const approved=this.list('measurements').filter(r=>r.status==='Freigegeben' && (!positionId || r.data.positionId===positionId));
+      const superseded=new Set(approved.map(r=>r.data.correctsMeasurementId).filter(Boolean));
+      return approved.filter(r=>!superseded.has(r.id));
+    }
     measured(positionId) {
-      return round(this.list('measurements').filter(r=>r.status==='Freigegeben' && r.data.positionId===positionId).reduce((sum,r)=>sum+r.data.length*r.data.width*r.data.factor-r.data.deduction,0));
+      if(!positionId)return 0;
+      return round(this.activeMeasurements(positionId).reduce((sum,r)=>sum+r.data.length*r.data.width*r.data.factor-r.data.deduction,0));
     }
     issue(kind, options={}) {
       if(this.project()?.data.phase==='Abgeschlossen')throw Error('Abgeschlossenes Projekt zuerst mit Begründung wieder öffnen.');
@@ -1028,12 +1062,16 @@
         if(new Set(all.map(p=>p.id)).size!==all.length)throw Error('Beauftragte Position mehrfach vorhanden.');
         const lumpSum=order.data.lumpSum===true,mainIds=new Set(offer.data.positions.map(p=>p.id));
         positions=all.filter(p=>!lumpSum || !mainIds.has(p.id)).map(p=>{
+          if(this.list('measurements').some(r=>r.data.positionId===p.id && r.data.correctsMeasurementId && r.status!=='Freigegeben'))throw Error('Offene Aufmaßkorrektur für Position '+p.number+' – zuerst prüfen und freigeben.');
           const measured=this.measured(p.id),cumulativeQty=round(measured*percentage/100);
           if(measured<=0 && invoiceType==='Schlussrechnung')throw Error('Für jede beauftragte Position ist ein freigegebenes Aufmaß erforderlich.');
           const billedQty=round(previous.reduce((n,r)=>n+r.data.positions.filter(x=>x.id===p.id).reduce((a,x)=>a+x.qty,0),0));
           const billedGrossPosition=round(previous.reduce((n,r)=>n+r.data.positions.filter(x=>x.id===p.id).reduce((a,x)=>a+x.gp,0),0));
           if(cumulativeQty<billedQty)throw Error('Kumulativer Leistungsstand liegt unter bereits berechneten Mengen.');
-          return {...p,qty:round(cumulativeQty-billedQty),cumulativeQty,previousQty:billedQty,gp:round(round(cumulativeQty*p.ep)-billedGrossPosition)};
+          // Festgeschriebener Messnachweis der Rechnungsfassung; spätere
+          // Korrekturen dürfen ihn nicht rückwirkend aktualisieren.
+          const measurementEvidence=this.activeMeasurements(p.id).map(r=>({id:r.id,positionId:r.data.positionId,title:r.data.title,date:r.data.date,plan:r.data.plan,owner:r.owner,quantity:round(r.data.length*r.data.width*r.data.factor-r.data.deduction),length:r.data.length,width:r.data.width,factor:r.data.factor,deduction:r.data.deduction,correctsMeasurementId:r.data.correctsMeasurementId || '',correctionReason:r.data.correctionReason || ''}));
+          return {...p,qty:round(cumulativeQty-billedQty),cumulativeQty,previousQty:billedQty,gp:round(round(cumulativeQty*p.ep)-billedGrossPosition),measurementEvidence};
         }).filter(p=>p.qty>0 || p.gp!==0);
         if(lumpSum) {
           // Pauschale: Menge = kumulativer Leistungsstand in %, EP = 1 % der Pauschalsumme; Betrag exakt aus der Pauschalsumme.
