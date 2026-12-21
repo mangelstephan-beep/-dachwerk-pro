@@ -398,7 +398,7 @@
     const rows=list.map(r=>[
       `<strong>${esc(names(r.id))}</strong><small>${esc(r.id.slice(0,8))}</small>`,
       `<span class="status-pill ${r.status==='Freigegeben'?'status-green':'status-grey'}">${esc(r.status)}</span>`,
-      esc(r.owner),esc(r.due),`${btn(r.pendingPrice?'Importpreis prüfen':'Bearbeiten','edit',r.id)}${btn('Drucken / PDF','print',r.id)}${['documents','defects','expert','acceptance','diary'].includes(mod.id)?btn('Datei / Foto','attach',r.id):''}${['acceptance','times'].includes(mod.id)?btn(`Unterschrift${r.signatures?.length?' ('+r.signatures.length+')':''}`,'signature',r.id):''}${mod.id==='services'?btn('Ins LV','service-lv',r.id):''}${r.importFinding && r.status!=='Erledigt'?btn('Wandlung prüfen','convert-import',r.id):''}`
+      esc(r.owner),esc(r.due),`${btn(r.pendingPrice?'Importpreis prüfen':'Bearbeiten','edit',r.id)}${btn('Drucken / PDF','print',r.id)}${['documents','defects','expert','acceptance','diary'].includes(mod.id)?btn('Datei / Foto','attach',r.id):mod.id==='incoming'?btn('Beleg-PDF / Foto','attach',r.id):''}${['acceptance','times'].includes(mod.id)?btn(`Unterschrift${r.signatures?.length?' ('+r.signatures.length+')':''}`,'signature',r.id):''}${mod.id==='services'?btn('Ins LV','service-lv',r.id):''}${r.importFinding && r.status!=='Erledigt'?btn('Wandlung prüfen','convert-import',r.id):''}`
     ]);
     let summary='';
     if(mod.id==='customers')summary=panel('Kundenübersicht und Projektbezug',`<p>Je Kunde: Anschrift, verknüpfte Projekte sowie freigegebene Angebote, Rechnungen und Zahlungen aus den sichtbaren Projekten. Offene Beträge stammen ausschließlich aus freigegebenen Rechnungen und Zahlungen.</p>${list.length?table(['Kundennr.','Kunde / Anschrift','Projekte','Angebote','Rechnungen brutto','Bezahlt','Offen'],list.map(r=>{const o=db.customerOverview(r.id);return [esc(o.customerNumber || 'Wird beim nächsten Speichern vergeben'),`<strong>${esc(o.name)}</strong>${o.address.length?'<br>'+o.address.map(esc).join('<br>'):''}`,o.projects.length?o.projects.map(p=>`${esc(p.name)} (${esc(p.phase)})`).join('<br>'):'Kein Projekt',`${o.offers} · ${money(o.offerNet)} netto`,`${o.invoices} · ${money(o.gross)}`,money(o.paid),money(o.outstanding)];})):'<p>Noch keine Kunden erfasst.</p>'}`);
@@ -424,8 +424,8 @@
     if(['materials','suppliers'].includes(mod.id))summary+=quotePanel();
     if(mod.id==='personnel')summary+=schedulePanel();
     if(mod.id==='pricelists')summary+=priceImportPanel();
-    if(mod.id==='payments')summary=dunningPanels()+summary;
-    if(mod.id==='incoming')summary+=payablesPanel();
+    if(mod.id==='payments')summary=bankPanel()+dunningPanels()+summary;
+    if(mod.id==='incoming')summary=eInvoicePanel()+summary+payablesPanel();
     let integration='';
     const missing={pricelists:'CSV, XLSX, XLS (Excel 2.0 bis 2003) und DATANORM 4 werden mit Spaltenzuordnung, Preisberechnung und verbindlicher Vorschau übernommen. Importierte Preise müssen einzeln freigegeben werden. DATANORM 5 und Geräteabnahme sind noch offen.',correspondence:'Nachrichten werden als Entwurf geführt. Ein Versand- oder Zustellnachweis entsteht erst mit einer eingerichteten Mailanbindung.',documents:'Fotos und PDF können zugeordnet werden. Scannersteuerung und automatische OCR sind noch nicht angeschlossen.',tenders:'Vergaben mit Fundstelle und Frist können erfasst werden. Der automatische Quellenscan läuft jeden Freitag (Freitagsübersicht), freiberufliche Mandate montags und donnerstags (Mandatsmonitor, nur Administrator); die Berichte stehen unten. Passende Vergaben als Vorgang übernehmen.',acceptance:'Handschriftliche Unterschriften werden mit dem angezeigten Protokollstand gespeichert. Zentrale Originalablage und qualifizierte elektronische Signatur sind nicht angeschlossen.',personnel:'Einsatzzeiträume werden auf Doppelbelegung geprüft. Jeder Benutzer sieht im Kalender nur seine eigenen Einsätze; Administrator und Personal sehen alle. WhatsApp öffnet nur eine vorbereitete Nachricht, einen Zustellnachweis gibt es nicht. Outlook-Kalender, Feiertage und Teilzeitschichten sind noch nicht angebunden. Sensible Lohn-, Steuer- und SV-Stammdaten benötigen geschützte serverseitige Rollen.'};
     if(missing[mod.id]) integration=panel('Funktionsstand',`<p>${esc(missing[mod.id])}</p>`);
@@ -445,7 +445,66 @@
     const form=due.length?`<form id="dwp-dunning" class="quick-form">${field('Rechnung',`<select name="invoiceId" required>${options}</select>`)}${field('Mahndatum',`<input type="date" name="date" value="${esc(today)}" max="${esc(today)}" required>`)}${field('Zahlungsfrist in Tagen',`<input name="days" inputmode="numeric" value="${esc(db.dunningDays())}">`)}${field('Mahngebühr EUR (nicht bei Zahlungserinnerung)',`<input name="fee" inputmode="decimal" value="${esc(String(db.data.settings.dunningFee ?? 0).replace('.',','))}">`)}<div><label><input type="checkbox" name="interest"> Verzugszinsen berechnen (§ 288 BGB: Privat Basiszins + 5, Gewerbe + 9 Prozentpunkte)</label></div><div><label><input type="checkbox" name="flatFee"> Verzugspauschale 40 EUR (nur Gewerbekunden, einmal je Rechnung)</label></div><div class="dwp-actions"><button class="button button-primary" type="submit">Mahnstufe erstellen</button></div></form><p>Stufen: Zahlungserinnerung (ohne Kosten) → 1. Mahnung → 2. Mahnung → Letzte Mahnung. Die nächste Stufe ist erst nach Ablauf der Frist möglich. Verzugszinsen laufen bei Privatkunden ab Zugang der 1. Mahnung, bei Gewerbekunden spätestens 30 Tage nach Fälligkeit. Kein Rechtsrat – im Zweifel Anwalt fragen.</p>`:'<p>Aktuell ist keine Rechnung mahnfähig.</p>';
     const history=db.data.records.filter(r=>r.module==='invoices' && r.dunnings?.length).flatMap(r=>r.dunnings.map(m=>({r,m}))).sort((a,b)=>b.m.date.localeCompare(a.m.date) || b.m.number.localeCompare(a.m.number));
     return panel('Offene Posten und Mahnwesen',`<p>Alle offenen Ausgangsrechnungen der sichtbaren Projekte. Fälligkeit = Rechnungsdatum + Zahlungsziel. Sicherheitseinbehalte werden nicht angemahnt, sondern nach Fristablauf als „Einbehalt fällig“ gemeldet.</p>${table(['Rechnung','Kunde / Projekt','Fällig','Tage überfällig','Offen','Einbehalt fällig','Mahnkosten offen','Mahnstufe','Nächster Schritt'],rows)}${form}<p>Gezahlte Mahngebühren, Verzugspauschale und Verzugszinsen unten unter „Zahlung und Kontierung“ mit der Buchungsart „Mahngebühr erhalten“ bzw. „Verzugszinsen erhalten“ buchen (höchstens der angemahnte Betrag; SKR03 ${esc(db.accounts().dunningIncome)} bzw. ${esc(db.accounts().interestIncome)}).</p>`)
-      +panel('Erstellte Mahnungen',table(['Nummer','Stufe','Rechnung','Datum','Frist','Gesamt','Aktion'],history.map(({r,m})=>[esc(m.number),esc(m.level),esc(r.data.number),esc(deDate(m.date)),esc(deDate(m.deadline)),money(m.total),btn('Drucken / PDF','dunning-print',r.id+'/'+m.id)])));
+      +panel('Erstellte Mahnungen',`<p>„Per E-Mail senden“ verschickt das Schreiben über das DWP-Postfach (nur nach zentraler Anmeldung, Freigabeberechtigung nötig). Der Versand wird an der Mahnung vermerkt. Für den Nachweis des Zugangs bei Letzter Mahnung zusätzlich per Post oder Einwurf-Einschreiben senden.</p>${table(['Nummer','Stufe','Rechnung','Datum','Frist','Gesamt','Versand','Aktion'],history.map(({r,m})=>[esc(m.number),esc(m.level),esc(r.data.number),esc(deDate(m.date)),esc(deDate(m.deadline)),money(m.total),(m.sent || []).map(x=>esc(x.to)+'<small>'+esc(new Date(x.at).toLocaleString('de-DE',{timeZone:'Europe/Berlin',dateStyle:'short',timeStyle:'short'}))+'</small>').join('') || '–',btn('Drucken / PDF','dunning-print',r.id+'/'+m.id)+btn('Per E-Mail senden','dunning-mail',r.id+'/'+m.id)]))}`);
+  }
+  // ---- E-Rechnung empfangen (Modul 28) ----
+  let eInvoice=null;
+  function eInvoicePanel() {
+    const intro='<p>Seit 1. Januar 2025 müssen Betriebe E-Rechnungen empfangen können. Hier eine XRechnung (.xml) oder eine ZUGFeRD-/Factur-X-Rechnung (.pdf mit eingebetteter XML) einlesen. DWP prüft Pflichtangaben und Beträge und legt die Eingangsrechnung im aktuellen Projekt mit Status „Prüfung“ an; freigegeben wird wie gewohnt über „Bearbeiten“. Ein reines PDF ohne eingebettete XML ist keine E-Rechnung und wird wie bisher von Hand erfasst.</p><p>Aufbewahrung: Das Original (XML bzw. ZUGFeRD-PDF) ist der Buchungsbeleg. PDF über „Beleg-PDF / Foto“ an die Eingangsrechnung hängen, XML-Dateien in Dropbox unter /DWP/03_Buchhaltung ablegen.</p>';
+    if(!db.project())return panel('E-Rechnung einlesen (XRechnung, ZUGFeRD)',intro+'<p><strong>Zuerst oben ein Projekt wählen.</strong> Die Eingangsrechnung wird dem gewählten Projekt zugeordnet.</p>');
+    const form=`<form id="dwp-erechnung-read" class="quick-form">${field('E-Rechnung (.xml oder .pdf)','<input type="file" name="file" accept=".xml,.pdf,application/xml,text/xml,application/pdf" required>')}<div class="dwp-actions"><button class="button button-secondary" type="submit">Einlesen und prüfen</button></div></form>`;
+    if(!eInvoice)return panel('E-Rechnung einlesen (XRechnung, ZUGFeRD)',intro+form);
+    const e=eInvoice,eur=v=>v===null || v===undefined?'–':money(v);
+    const rows=[['Format',esc(e.container)+(e.fileName?'<small>'+esc(e.fileName)+'</small>':'')],['Belegart',esc(e.typeName)],['Rechnungssteller',esc(e.supplier)+(e.supplierVatId?'<small>USt-IdNr. '+esc(e.supplierVatId)+'</small>':'')],['Rechnungsnummer',esc(e.number)],['Rechnungsdatum',esc(deDate(e.date))],['Fällig',esc(e.due?deDate(e.due):'–')],['Netto',eur(e.net)],['Umsatzsteuer',eur(e.tax)+(e.rate!==null?' ('+esc(String(e.rate).replace('.',','))+' %)':'')],['Brutto',`<strong>${eur(e.gross)}</strong>`],['Zahlbetrag',eur(e.payable ?? e.gross)],['IBAN',esc(e.iban || '–')],['Bestellreferenz',esc(e.orderReference || '–')]];
+    const warn=e.warnings.length?`<div class="dwp-panel"><p><strong>Bitte prüfen:</strong></p><ul>${e.warnings.map(w=>`<li>${esc(w)}</li>`).join('')}</ul></div>`:'<p>Pflichtangaben vorhanden, Beträge stimmen überein.</p>';
+    const save=e.importable?`<form id="dwp-erechnung-save" class="quick-form"><div class="field-span"><label><input type="checkbox" name="includeInCosts" checked> Als Ist-Kosten im Projekt „${esc(db.project().data.name)}“ erfassen</label></div><div class="dwp-actions"><button class="button button-primary" type="submit">Als Eingangsrechnung zur Prüfung anlegen</button>${btn('Verwerfen','erechnung-clear')}</div></form>`:`<p><strong>Nicht automatisch übernehmbar.</strong> Bitte unten von Hand erfassen.</p><div class="dwp-actions">${btn('Verwerfen','erechnung-clear')}</div>`;
+    return panel('E-Rechnung einlesen (XRechnung, ZUGFeRD)',intro+table(['Angabe','Inhalt'],rows)+warn+save);
+  }
+  // ---- Bankabgleich (Module 28/29) ----
+  let bankStatement=null;
+  function bankMatches() {
+    return window.DWPBankImport.match(bankStatement,{openItems:db.openItems(),payables:db.openPayables(),booked:window.DWPBankImport.bookedRefs(db.data.records)});
+  }
+  function bankPanel() {
+    const intro='<p>Kontoauszug der Bank einlesen: CAMT.053 als .xml oder .zip (z. B. Sparkasse/Volksbank „CAMT“) oder CSV-Export (z. B. „CSV-CAMT“). DWP ordnet Zahlungseingänge den offenen Ausgangsrechnungen und Abbuchungen den offenen Eingangsrechnungen zu. Vorausgewählt sind nur Umsätze mit Belegnummer im Verwendungszweck; bei „Nur Betrag passt“ bitte Zahler prüfen und selbst anhaken. Jeder Umsatz wird nur einmal gebucht. Die Datei bleibt auf diesem Gerät und wird nicht gespeichert.</p>';
+    const form=`<form id="dwp-bank-read" class="quick-form">${field('Kontoauszug (.xml, .zip oder .csv)','<input type="file" name="file" accept=".xml,.zip,.csv,.txt,text/csv,application/xml,text/xml,application/zip" required>')}<div class="dwp-actions"><button class="button button-secondary" type="submit">Einlesen und zuordnen</button></div></form>`;
+    if(!bankStatement || !window.DWPBankImport)return panel('Bankabgleich (Kontoauszug)',intro+form);
+    const list=bankMatches(),count=list.filter(m=>m.bookable).length;
+    const rows=list.map((m,i)=>[`<input type="checkbox" name="pick" value="${i}" aria-label="Umsatz ${i+1} buchen" ${m.bookable?(m.checked?'checked':''):'disabled'}>`,esc(deDate(m.date)),`${esc(m.name || '–')}<small>${esc(m.purpose || '')}</small>`,money(m.amount),m.target?`${esc(m.targetLabel)}<small>${esc(projectName(m.projectId))}${m.open!==undefined?' · offen '+money(m.open):''}</small>`:'–',`${esc(m.reason)}${m.confidence?'<small>'+esc(m.confidence)+'</small>':''}`]);
+    return panel('Bankabgleich (Kontoauszug)',`${intro}<p>${esc(bankStatement.fileName)} · ${esc(bankStatement.format)}${bankStatement.account?' · Konto '+esc(bankStatement.account):''} · ${list.length} Umsätze${bankStatement.skipped?' · '+bankStatement.skipped+' Zeilen ohne gebuchten Umsatz übersprungen':''} · ${count} buchbar.</p><form id="dwp-bank-book">${table(['Buchen','Datum','Zahler / Empfänger, Verwendungszweck','Betrag','Zuordnung','Ergebnis'],rows)}<div class="dwp-actions"><button class="button button-primary" type="submit" ${count?'':'disabled'}>Ausgewählte Umsätze buchen</button>${btn('Anderen Auszug einlesen','bank-clear')}</div></form><p>Gebucht wird als „Zahlungseingang“ (Modul 29) bzw. „Zahlungsausgang“ (Modul 28) mit Buchungstag und Kennung im Bemerkungsfeld. Skonto, Einbehalt oder Mahnkosten danach wie gewohnt einzeln buchen.</p>`);
+  }
+  // Schreibvorgang lokal oder zentral; zentral nacheinander, weil der Server je Vorgang den Bestandsstand prüft.
+  async function runCommand(method,args) {
+    if(window.DWPRemote?.active)return window.DWPRemote.run(method,args);
+    if(window.DWPRemote)throw Error('Bitte zuerst zentral anmelden.');
+    return db[method](...args);
+  }
+  async function bookBank(indices) {
+    const list=bankMatches(),before=db.data.selectedProject,errors=[];let booked=0;
+    for(const i of indices) {
+      const m=list[i];if(!m?.bookable)continue;
+      try{selectProject(m.projectId);const [method,args]=window.DWPBankImport.command(m,state.currentUser);await runCommand(method,args);booked++;}
+      catch(e){errors.push(deDate(m.date)+' '+money(m.amount)+': '+(e.message || e));}
+    }
+    if(before && db.get(before))selectProject(before);
+    openModule('payments');
+    if(booked)notice(booked+(booked===1?' Umsatz':' Umsätze')+' gebucht.');
+    if(errors.length)showError(Error('Nicht gebucht: '+errors.join(' · ')));
+  }
+  async function mailDunning(id) {
+    if(!window.DWPRemote?.active)throw Error('E-Mail-Versand nur nach zentraler Anmeldung auf www.dachwerkpro.de. Im Modultest bitte „Drucken / PDF“ verwenden.');
+    const [invoiceId,dunningId]=String(id).split('/'),inv=db.get(invoiceId),m=(inv?.dunnings || []).find(d=>d.id===dunningId);
+    if(!m)throw Error('Mahnung nicht gefunden.');
+    const customer=db.get(db.get(inv.projectId)?.data.customerId)?.data || {};
+    const suggested=inv.data.customer?.email || customer.email || '';
+    if(m.sent?.length && !window.confirm(m.level+' '+m.number+' wurde bereits an '+m.sent.map(x=>x.to).join(', ')+' gesendet. Erneut senden?'))return;
+    const to=window.prompt(m.level+' '+m.number+' (Gesamt '+money(m.total)+') per E-Mail senden an:',suggested);
+    if(!to || !to.trim())return;
+    selectProject(inv.projectId);
+    notice('E-Mail wird gesendet …');
+    await window.DWPRemote.run('sendDunningMail',[invoiceId,dunningId,{to:to.trim()}]);
+    notice(m.level+' an '+to.trim()+' gesendet und vermerkt.');
+    openModule('payments');
   }
   function payablesPanel() {
     const open=db.openPayables(),today=core.berlinDay();
@@ -490,7 +549,7 @@
     const s=db.data.settings,acc=db.accounts(),own=s.accounts || {};
     const rates=(s.baseRates || []).map(r=>r.from+' = '+String(r.rate).replace('.',',')).join('\n');
     const known=core.BASE_RATES.map(([from,rate])=>deDate(from)+': '+String(rate).replace('.',',')+' %').join(' · ');
-    return panel('Buchhaltung, Zahlungsziel und Mahnwesen',`<form id="dwp-accounting" class="quick-form">${field('Zahlungsziel Rechnungen (Tage)',`<input name="paymentDays" inputmode="numeric" value="${esc(db.paymentDays())}">`)}${field('Zahlungsfrist je Mahnstufe (Tage)',`<input name="dunningDays" inputmode="numeric" value="${esc(db.dunningDays())}">`)}${field('Mahngebühr ab 1. Mahnung (EUR)',`<input name="dunningFee" inputmode="decimal" value="${esc(String(s.dunningFee ?? 0).replace('.',','))}">`)}${field('Weitere Basiszinssätze (je Zeile JJJJ-MM-TT = Satz)',`<textarea name="baseRates" rows="3" placeholder="2027-01-01 = 1,52">${esc(rates)}</textarea>`)}<p>Hinterlegt (Bundesbank): ${esc(known)}. Neue Werte gibt die Bundesbank zum 1. Januar und 1. Juli bekannt.</p><h3>DATEV</h3>${field('Beraternummer (vom Steuerberater)',`<input name="datevConsultant" inputmode="numeric" value="${esc(s.datevConsultant || '')}">`)}${field('Mandantennummer (vom Steuerberater)',`<input name="datevClient" inputmode="numeric" value="${esc(s.datevClient || '')}">`)}${field('Beginn Wirtschaftsjahr (Monat 1–12)',`<input name="fiscalYearStart" inputmode="numeric" value="${esc(s.fiscalYearStart || '')}" placeholder="1">`)}<h3>SKR03-Konten (Vorschlag, mit Steuerberater abstimmen)</h3>${Object.keys(core.ACCOUNTS).map(k=>field(core.ACCOUNT_LABELS[k],`<input name="acc_${esc(k)}" inputmode="numeric" value="${esc(own[k] || '')}" placeholder="${esc(core.ACCOUNTS[k])}">`)).join('')}<p>Leer = Standardkonto (grau). Aktuell verwendet: ${esc(Object.values(acc).join(', '))}.</p><div class="dwp-actions"><button class="button button-primary" type="submit">Buchhaltung speichern</button></div></form>`);
+    return panel('Buchhaltung, Zahlungsziel und Mahnwesen',`<form id="dwp-accounting" class="quick-form">${field('Zahlungsziel Rechnungen (Tage)',`<input name="paymentDays" inputmode="numeric" value="${esc(db.paymentDays())}">`)}${field('Zahlungsfrist je Mahnstufe (Tage)',`<input name="dunningDays" inputmode="numeric" value="${esc(db.dunningDays())}">`)}${field('Mahngebühr ab 1. Mahnung (EUR)',`<input name="dunningFee" inputmode="decimal" value="${esc(String(s.dunningFee ?? 0).replace('.',','))}">`)}${field('Weitere Basiszinssätze (je Zeile JJJJ-MM-TT = Satz)',`<textarea name="baseRates" rows="3" placeholder="2027-01-01 = 1,52">${esc(rates)}</textarea>`)}<p>Hinterlegt (Bundesbank): ${esc(known)}. Neue Werte gibt die Bundesbank zum 1. Januar und 1. Juli bekannt.</p><h3>DATEV</h3>${field('Beraternummer (vom Steuerberater)',`<input name="datevConsultant" inputmode="numeric" value="${esc(s.datevConsultant || '')}">`)}${field('Mandantennummer (vom Steuerberater)',`<input name="datevClient" inputmode="numeric" value="${esc(s.datevClient || '')}">`)}${field('Beginn Wirtschaftsjahr (Monat 1–12)',`<input name="fiscalYearStart" inputmode="numeric" value="${esc(s.fiscalYearStart || '')}" placeholder="1">`)}<div class="field-span"><label><input type="checkbox" name="datevCostCenter" ${s.datevCostCenter===true?'checked':''}> Kostenstelle des Projekts als KOST1 an DATEV übergeben (nur einschalten, wenn die Kostenstellen in DATEV angelegt sind – sonst lehnt DATEV den Import ab)</label></div><p class="field-span">Der Projektname geht immer als Beleginfo „Projekt“ mit.</p><h3>SKR03-Konten (Vorschlag, mit Steuerberater abstimmen)</h3>${Object.keys(core.ACCOUNTS).map(k=>field(core.ACCOUNT_LABELS[k],`<input name="acc_${esc(k)}" inputmode="numeric" value="${esc(own[k] || '')}" placeholder="${esc(core.ACCOUNTS[k])}">`)).join('')}<p>Leer = Standardkonto (grau). Aktuell verwendet: ${esc(Object.values(acc).join(', '))}.</p><div class="dwp-actions"><button class="button button-primary" type="submit">Buchhaltung speichern</button></div></form>`);
   }
   function deliveryPanel() {
     const rows=db.deliverySchedule();
@@ -1233,6 +1292,36 @@
       state.unsavedChanges=false;notice('Neue Dokumentnummer und erneuerte PDF gemeinsam gespeichert.');openModule('offers');
     }catch(error){showError(error);}finally{button.disabled=false;}
   },true);
+  // Formulare mit Dateien bzw. mehreren Schreibvorgängen (E-Rechnung, Bankabgleich) laufen asynchron.
+  main.addEventListener('submit',async event=>{
+    const form=event.target;
+    if(!['dwp-erechnung-read','dwp-erechnung-save','dwp-bank-read','dwp-bank-book'].includes(form.id))return;
+    event.preventDefault();event.stopImmediatePropagation();
+    const button=form.querySelector('button[type="submit"]');if(button)button.disabled=true;
+    try {
+      if(form.id==='dwp-erechnung-read' || form.id==='dwp-bank-read') {
+        const file=form.elements.namedItem('file').files[0];if(!file)throw Error('Datei auswählen.');
+        if(file.size>10*1024*1024)throw Error('Datei ist größer als 10 MB.');
+        const bytes=new Uint8Array(await file.arrayBuffer());
+        if(form.id==='dwp-erechnung-read'){if(!window.DWPERechnung)throw Error('E-Rechnungs-Leser fehlt. Bitte die Anwendung neu laden.');eInvoice=window.DWPERechnung.read(bytes,file.name);openModule('incoming');}
+        else{if(!window.DWPBankImport)throw Error('Kontoauszug-Leser fehlt. Bitte die Anwendung neu laden.');bankStatement=window.DWPBankImport.read(bytes,file.name);openModule('payments');}
+        return;
+      }
+      if(form.id==='dwp-erechnung-save') {
+        if(!eInvoice)throw Error('Zuerst eine E-Rechnung einlesen.');
+        const values={...window.DWPERechnung.incomingRecord(eInvoice),includeInCosts:form.elements.namedItem('includeInCosts').checked};
+        await runCommand('save',['incoming',values,{status:'Prüfung',owner:state.currentUser}]);
+        notice('E-Rechnung '+eInvoice.number+' als Eingangsrechnung zur Prüfung angelegt.');eInvoice=null;openModule('incoming');return;
+      }
+      if(form.id==='dwp-bank-book') {
+        const picks=[...form.querySelectorAll('input[name="pick"]:checked')].map(i=>Number(i.value));
+        if(!picks.length)throw Error('Mindestens einen Umsatz anhaken.');
+        if(!window.confirm(picks.length+(picks.length===1?' Umsatz':' Umsätze')+' jetzt buchen? Gebuchte Zahlungen sind freigegeben und werden nur über eine Korrekturbuchung geändert.'))return;
+        await bookBank(picks);
+      }
+    }catch(e){showError(e);}
+    finally{if(button?.isConnected)button.disabled=false;}
+  },true);
   main.addEventListener('submit',event=>{
     if(!event.target.id.startsWith('dwp-'))return;
     event.preventDefault();event.stopImmediatePropagation();
@@ -1269,7 +1358,7 @@
       if(form.id==='dwp-lock'){if(!window.confirm('Zeitraum bis '+deDate(values.lockedUntil)+' festschreiben? Das kann nicht zurückgenommen werden.'))return;command=['settings',{lockedUntil:values.lockedUntil}];}
       if(form.id==='dwp-dunning'){const inv=db.get(values.invoiceId);if(!inv)throw Error('Rechnung auswählen.');selectProject(inv.projectId);command=['dunInvoice',values.invoiceId,{date:values.date,days:values.days,fee:values.fee,interest:form.elements.namedItem('interest').checked,flatFee:form.elements.namedItem('flatFee').checked,owner:state.currentUser}];}
       if(form.id==='dwp-payout'){const r=db.get(values.incomingId);if(!r)throw Error('Eingangsrechnung auswählen.');selectProject(r.projectId);command=['payIncoming',values.incomingId,{kind:values.kind,date:values.date,amount:values.amount,account:values.account,notes:values.notes,owner:state.currentUser}];}
-      if(form.id==='dwp-accounting')command=['settings',{paymentDays:values.paymentDays,dunningDays:values.dunningDays,dunningFee:values.dunningFee,baseRates:values.baseRates || '',datevConsultant:values.datevConsultant || '',datevClient:values.datevClient || '',fiscalYearStart:values.fiscalYearStart || '',accounts:Object.fromEntries(Object.keys(core.ACCOUNTS).map(k=>[k,values['acc_'+k] || '']))}];
+      if(form.id==='dwp-accounting')command=['settings',{paymentDays:values.paymentDays,dunningDays:values.dunningDays,dunningFee:values.dunningFee,baseRates:values.baseRates || '',datevConsultant:values.datevConsultant || '',datevClient:values.datevClient || '',fiscalYearStart:values.fiscalYearStart || '',datevCostCenter:form.elements.namedItem('datevCostCenter')?.checked===true,accounts:Object.fromEntries(Object.keys(core.ACCOUNTS).map(k=>[k,values['acc_'+k] || '']))}];
       if(form.id==='dwp-storno')command=['stornoInvoice',values.invoiceId,{reason:values.reason,owner:state.currentUser}];
       if(form.id==='dwp-pair'){window.DWPRemote.pair(values.token).then(()=>{notice('Gerät freigegeben.');openModule('access');}).catch(showError);return;}
       if(!command)return;
@@ -1293,6 +1382,9 @@
       }
       if(action==='module-back'){backModule();return;}
       if(action==='dunning-print'){const [invoiceId,dunningId]=String(id).split('/');printDunning(invoiceId,dunningId);return;}
+      if(action==='dunning-mail'){await mailDunning(id);return;}
+      if(action==='bank-clear'){bankStatement=null;openModule('payments');return;}
+      if(action==='erechnung-clear'){eInvoice=null;openModule('incoming');return;}
       if(action==='journal-csv' || action==='datev-csv'){journalFile(action==='journal-csv'?'journal':'datev');return;}
       if(action==='datev-extf'){journalExtf();return;}
       if(action==='project-actions'){const row=target.closest('[data-project-gesture]');if(row)revealProjectDelete(row.classList.contains('is-delete-revealed')?'':id);return;}

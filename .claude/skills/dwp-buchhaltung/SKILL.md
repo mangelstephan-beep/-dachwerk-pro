@@ -52,7 +52,7 @@ Code-Stellen:
   `printDunning()`, Export `closing-csv` / `project-json`.
 - `lib/project-service.cjs` – `dunInvoice` und `payIncoming` sind freigabepflichtig (admin/manager).
 - `lib/project-service.cjs` – `execute()` und `memoryRepository()` für Server-Prüfungen.
-- Tests: `test-accounting-dunning.cjs`, `test-accounting-ui.cjs`, `test-accounting-close.cjs`, `test-billing.cjs`, `test-payment-settlement.cjs`, `test-small-business.cjs`,
+- Tests: `test-accounting-dunning.cjs`, `test-erechnung.cjs`, `test-bank-import.cjs`, `test-dunning-mail.cjs`, `test-accounting-ui.cjs`, `test-accounting-close.cjs`, `test-billing.cjs`, `test-payment-settlement.cjs`, `test-small-business.cjs`,
   `test-regie-reverse-charge.cjs`, `test-document-numbers.cjs`, `test-ablauf-termin-abnahme.cjs`.
 
 ## Belege und Nummern
@@ -132,6 +132,22 @@ Jede Buchung hängt an genau einer Ausgangsrechnung (`invoiceId`). Pflicht: `tit
   Fremdleistungen 3100. Eingehende Bauleistungen nach § 13b gesondert mit dem Steuerberater klären.
 - Zahlungsausgang: `payIncoming(id,{kind,date,amount,account})`, Arten „Zahlungsausgang“ und
   „Skonto erhalten“, höchstens offener Bruttobetrag; gespeichert als `incoming.payouts[]`.
+
+## E-Rechnung, Bankabgleich, Mahnversand (seit 21.12.2026)
+
+- **E-Rechnung empfangen (Modul 28):** `erechnung.js` (`DWPERechnung.read(bytes,name)`) liest XRechnung UBL/CII
+  und ZUGFeRD/Factur-X-PDF (eingebettete XML). `incomingRecord()` liefert den Datensatz; angelegt wird mit
+  Status „Prüfung“, nie direkt freigegeben. Gutschriften (381) und mehrere Steuersätze werden nicht automatisch übernommen.
+  Eingangsrechnungen dürfen PDF/Fotos als Anhang tragen (`attach`, Modul `incoming`).
+- **Bankabgleich (Modul 29):** `bank-import.js` (`DWPBankImport.read`, `match`, `command`, `bookedRefs`) liest CAMT.053
+  (XML/ZIP) und Bank-CSV. Zuordnung über Rechnungsnummer im Verwendungszweck (vorausgewählt) oder eindeutigen Betrag
+  (nicht vorausgewählt). Gebucht wird als „Zahlungseingang“ bzw. `payIncoming` „Zahlungsausgang“; die Kennung
+  `Bankabgleich BA-…` im Bemerkungsfeld verhindert Doppelbuchungen.
+- **Mahnung per E-Mail:** `lib/dunning-mail.cjs` über `api/projects.js` (Methode `sendDunningMail`, nur admin/manager).
+  Erst nach erfolgreichem Versand setzt der Server `markDunningSent` (`dunning.sent[]`); direkt vom Browser gesperrt.
+- **DATEV-EXTF:** Felder 1–37; Beleginfo „Projekt“ immer, KOST1 nur mit `settings.datevCostCenter===true`.
+- Abnahmeliste: `docs/MODUL27-30_ABSCHLUSS_2026-12-21.md`. Tests: `test-erechnung.cjs`, `test-bank-import.cjs`,
+  `test-dunning-mail.cjs`, `test-accounting-import-ui.cjs`.
 
 ## Storno
 
