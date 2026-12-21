@@ -122,3 +122,40 @@
 .dwp-db-live em:empty{display:none}
 @media(max-width:650px){.dwp-db-live{gap:2px 8px;padding:6px 8px}.dwp-db-live strong{font-size:15px}}
 @media print{.dwp-db-live{display:none}}
+
+/* Handy-Layout (≤650px): kompakter Modulkopf, Projektauswahl und Workflow-Tabellen als Karten ohne Querscrollen. */
+.dwp-current-projects summary .dwp-summary-hint{display:block;margin-top:2px;font-size:12px;font-weight:400;color:#586e63}
+@media(max-width:650px){
+  .topbar{padding:10px 12px}
+  .topbar .global-search{padding:0 10px}
+  .topbar .global-search input{font-size:16px}
+  .dwp-module-navigation{padding:8px 0;margin-bottom:8px}
+  .dwp-module-navigation .button{min-height:40px;font-size:13px}
+  .dwp-workspace .page-header{gap:10px;margin-bottom:14px}
+  .dwp-workspace .page-header h1{font-size:24px;line-height:1.15;overflow-wrap:anywhere}
+  .dwp-workspace .page-header .eyebrow{font-size:10px;letter-spacing:.1em}
+  .dwp-workspace .header-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .dwp-workspace .header-actions .button{min-height:40px;padding:6px 8px;font-size:13px;white-space:normal;line-height:1.2}
+  .dwp-local-note{padding:10px 12px;font-size:12px;line-height:1.45;margin:0 0 14px}
+  .dwp-project-bar{padding:14px;gap:10px;margin-bottom:16px}
+  .dwp-project-bar > label{margin-top:0}
+  .dwp-project-bar select{min-height:44px;font-size:16px}
+  .dwp-project-bar .dwp-project-context{font-size:14px}
+  .dwp-project-actions .button{flex:1 1 calc(50% - 4px);min-height:44px;font-size:13px;padding:6px 8px}
+  .dwp-current-projects{margin-top:4px}
+  .dwp-current-projects summary{padding:6px 0;font-size:15px}
+  .dwp-workspace .panel{padding:16px}
+  .dwp-workspace .panel h2{font-size:21px}
+  .dwp-workspace .dwp-stack-wrap{overflow:visible}
+  .dwp-workspace .data-table.dwp-stack-table{min-width:0;font-size:13px}
+  .dwp-stack-table thead{display:none}
+  .dwp-stack-table,.dwp-stack-table tbody,.dwp-stack-table tr,.dwp-stack-table td{display:block;width:100%}
+  .dwp-stack-table tr{padding:12px 0;border-bottom:1px solid #e5e9e7}
+  .dwp-stack-table tbody tr:last-child{border-bottom:0}
+  .dwp-stack-table td{padding:2px 0;border:0}
+  .dwp-stack-table td:first-child{font-weight:700;font-size:14px;color:#15271e;margin-bottom:6px}
+  .dwp-stack-table td:not(:first-child)::before{content:attr(data-label);display:block;font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#8a9099;margin:6px 0 4px}
+  .dwp-stack-table td[colspan]::before{content:none}
+  .dwp-workspace .dwp-stack-table .button{margin:0 6px 6px 0;font-size:13px;min-height:40px;padding:8px 10px;white-space:normal;text-align:left;line-height:1.25}
+  .dwp-workspace .panel > .button{width:100%;white-space:normal;min-height:44px}
+}
