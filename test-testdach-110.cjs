@@ -1,0 +1,135 @@
+// Issue #110: synthetischer Einheitspreis-Test, keine produktiven Daten oder Gerätefreigabe.
+const assert=require('node:assert/strict');
+const {Store}=require('./project-core.js');
+const {execute,memoryRepository}=require('./lib/project-service.cjs');
+const date='2026-12-19',ok={status:'Freigegeben',owner:'Test-Prüfer'};
+const create=()=>{let raw=null;return {db:new Store({getItem:()=>raw,setItem:(_k,v)=>raw=v}),getRaw:()=>raw};};
+const {db,getRaw}=create();
+db.settings({wage:0,agk:0,profit:0,tax:19});
+const customer=db.save('customers',{name:'Testkunde 110'});
+const project=db.save('projects',{name:'Testdach-110',customerId:customer.id,phase:'Erfassung',costCenter:'TEST-110'});
+const employee=db.save('personnel',{name:'Testperson A',number:'T110-A',employment:'Arbeiter',wage:37.5});
+const employee2=db.save('personnel',{name:'Testperson B',number:'T110-B',employment:'Arbeiter',wage:37.5});
+const visit=db.schedule(employee.id,{projectId:project.id,start:date,end:date,task:'Bestandsaufnahme'});
+db.cancelSchedule(employee.id,visit.id);
+const next=db.schedule(employee.id,{projectId:project.id,start:'2026-12-20',end:'2026-12-20',task:'Bestandsaufnahme verschoben'});
+db.schedule(employee2.id,{projectId:project.id,start:'2026-12-20',end:'2026-12-20',task:'Bestandsaufnahme'});
+assert.equal(db.get(employee.id).assignments.find(a=>a.id===visit.id).cancelled,true);
+assert.equal(db.get(employee.id).assignments.find(a=>a.id===next.id).start,'2026-12-20');
+const planA=db.save('documents',{title:'Plan A',category:'Plan',description:'Synthetische Geometrie 12 × 10 m; Öffnung 5 m²'});
+const planB=db.save('documents',{title:'Plan B',category:'Plan',description:'Öffnung 6 m²',versionOf:planA.id});
+assert.equal(db.get(planB.id).data.versionOf,planA.id);
+db.advancePhase('Kalkulation');
+const lv=(number,text,qty,unit,material,extra={})=>db.save('lv',{number,text,qty,unit,material,...extra},ok);
+const a=lv('01.01.0010','Abdichtung',115,'m²',50);
+const b=lv('01.01.0020','Attika',44,'m',25);
+const c=lv('01.01.0030','Dachabläufe',3,'Stk',100);
+const offer=db.issue('offers');assert.equal(offer.data.net,7150);
+const order=db.save('orders',{title:'EP-Auftrag 110',offerId:offer.id,date},ok);
+const oldOffer=JSON.stringify(offer.data),oldOrder=JSON.stringify(order.confirmation);
+db.advancePhase('Beauftragt');db.advancePhase('Ausführung');
+const measure=(p,title,length,width,factor,deduction,extra={},options=ok)=>db.save('measurements',{positionId:p.id,title,length,width,factor,deduction,plan:'Plan A',date,...extra},options);
+const original=measure(a,'Dachfläche A',12,10,1,5);
+const originalJSON=JSON.stringify(db.get(original.id));
+measure(b,'Attika A',22,1,2,0);measure(c,'Abläufe A',3,1,1,0);
+assert.deepEqual([db.measured(a.id),db.measured(b.id),db.measured(c.id)],[115,44,3]);
+// Teil-/Abschlagsrechnungen rechnen im EP-Auftrag prozentual je Position, NICHT pauschal in Euro.
+const az=db.issue('invoices',{orderId:order.id,invoiceType:'Abschlagsrechnung',percentage:25});
+assert.equal(az.data.net,1787.5);assert.equal(az.data.taxAmount,339.63);assert.equal(az.data.gross,2127.13);
+const oldAz=JSON.stringify(az.data);
+db.save('payments',{title:'Zahlung AZ',invoiceId:az.id,amount:az.data.gross,date},ok);
+// Bisheriges freigegebenes Aufmaß bleibt unveränderlich.
+assert.throws(()=>db.save('measurements',{...original.data,deduction:6},{id:original.id,...ok}),/unverändert/);
+const replacement={correctsMeasurementId:original.id,correctionReason:'Öffnung laut Plan B um 1 m² größer',plan:'Plan B'};
+assert.throws(()=>measure(a,'Fehlender Grund',12,10,1,6,{...replacement,correctionReason:''}),/Grund/);
+assert.throws(()=>measure(a,'Fehlender Plan',12,10,1,6,{...replacement,plan:''}),/Messnachweis/);
+assert.throws(()=>measure(b,'Falsche Position',12,10,1,6,replacement),/derselben LV-Position/);
+assert.throws(()=>measure(a,'Ungültiger Abzug',12,10,1,121,replacement),/überschreitet/);
+const draft=measure(a,'Dachfläche B',12,10,1,6,replacement,{status:'Prüfung',owner:'Test-Erfassung'});
+assert.equal(db.measured(a.id),115,'Entwurf ändert die freigegebene Menge nicht');
+assert.throws(()=>db.save('measurements',{...draft.data,correctsMeasurementId:'',correctionReason:''},{id:draft.id,status:'Prüfung'}),/Vorgänger bleibt/);
+const revision=db.data.revision;
+assert.throws(()=>db.issue('invoices',{orderId:order.id,invoiceType:'Teilrechnung',percentage:50}),/Offene Aufmaßkorrektur/);
+assert.equal(db.data.revision,revision,'gesperrter Rechnungsversuch schreibt nichts');
+assert.throws(()=>measure(a,'Doppelter Ersatz',12,10,1,6,replacement),/bereits vorhanden/);
+const corrected=db.save('measurements',draft.data,{id:draft.id,...ok});
+assert.equal(db.measured(a.id),114,'Ersatz statt Addition 115 + 114');
+assert.deepEqual(db.activeMeasurements(a.id).map(r=>r.id),[corrected.id]);
+assert.equal(JSON.stringify(db.get(original.id)),originalJSON,'Original vollständig erhalten');
+assert.equal(JSON.stringify(db.get(offer.id).data),oldOffer);assert.equal(JSON.stringify(db.get(order.id).confirmation),oldOrder);
+assert.equal(JSON.stringify(db.get(az.id).data),oldAz,'bereits ausgestellte Rechnung bleibt erhalten');
+assert.equal(az.data.positions.find(p=>p.id===a.id).measurementEvidence[0].quantity,115);
+const tr=db.issue('invoices',{orderId:order.id,invoiceType:'Teilrechnung',percentage:50});
+assert.deepEqual([tr.data.net,tr.data.taxAmount,tr.data.gross],[1762.5,334.87,2097.37]);
+db.save('payments',{title:'Zahlung TR',invoiceId:tr.id,amount:tr.data.gross,date},ok);
+const change=lv('01.01.0040','Detail Nachtrag',2,'m',40,{kind:'Nachtrag',changeNumber:'N01'});
+const changeOffer=db.issue('offers',{offerType:'Nachtragsangebot',baseOfferId:offer.id,changeNumber:'N01'});
+assert.equal(changeOffer.data.net,80);
+db.save('orders',{title:'Nachtragsauftrag N01',offerId:changeOffer.id,date},ok);
+measure(change,'Zusatzstück Plan B',2,1,1,0,{plan:'Plan B'});
+const regie=db.save('times',{title:'Regie 110',employeeId:employee.id,hours:2,rate:37.5,billingRate:60,billable:true,work:'Zusätzliche Arbeiten',customerConfirmation:'Stundenzettel TEST-110',date},ok);
+assert.equal(db.openRegie().length,1);
+db.advancePhase('Abnahme');
+const acceptance=db.save('acceptance',{title:'Abnahme Testdach-110',date,participants:'Synthetischer AG/AN',result:'Abgenommen'},ok);
+db.sign(acceptance.id,{signer:'Test-AG',strokes:[[[0.1,0.2],[0.2,0.3]]]});
+const sr=db.issue('invoices',{orderId:order.id});
+assert.deepEqual([sr.data.previouslyNet,sr.data.previouslyTax,sr.data.net,sr.data.taxAmount,sr.data.gross],[3550,674.5,3750,712.5,4462.5]);
+assert.deepEqual(sr.data.previousInvoices.map(r=>[r.number,r.net,r.taxAmount]),[[az.data.number,1787.5,339.63],[tr.data.number,1762.5,334.87]]);
+assert.deepEqual([sr.data.positions.find(p=>p.id===a.id).cumulativeQty,sr.data.positions.find(p=>p.id===b.id).cumulativeQty,sr.data.positions.find(p=>p.id===c.id).cumulativeQty],[114,44,3]);
+const row=sr.data.positions.find(p=>p.id===a.id);
+assert.deepEqual(row.measurementEvidence.map(m=>[m.id,m.correctsMeasurementId,m.quantity,m.plan]),[[corrected.id,original.id,114,'Plan B']]);
+assert.equal(sr.data.positions.find(p=>p.id===change.id).gp,80);assert.equal(sr.data.positions.find(p=>p.id===regie.id).gp,120);
+assert.equal(db.openRegie().length,0);
+assert.throws(()=>db.issue('invoices',{orderId:order.id}),/bereits abgerechnet/);
+db.save('payments',{title:'Zahlung SR',invoiceId:sr.id,amount:sr.data.gross,date},ok);
+assert.deepEqual([db.controlling().revenue,db.controlling().gross,db.controlling().outstanding],[7300,8687,0]);
+// Unveränderte Historie nach vollständigem Reload.
+const reopened=new Store({getItem:()=>getRaw(),setItem:()=>{}});
+assert.equal(reopened.measured(a.id),114);assert.equal(JSON.stringify(reopened.get(original.id)),originalJSON);
+assert.equal(JSON.stringify(reopened.get(az.id).data),oldAz);
+assert.equal(reopened.get(sr.id).data.positions.find(p=>p.id===a.id).measurementEvidence[0].id,corrected.id);
+assert.equal(db.workflow().issues.length,0);db.advancePhase('Abgeschlossen');
+// Eine manipulierte Sicherung mit zweitem Ersatz oder zyklischer Historie ist nicht einlesbar.
+const corrupt=mutate=>{const state=JSON.parse(getRaw());mutate(state);return ()=>new Store({getItem:()=>JSON.stringify(state),setItem:()=>{}});};
+assert.throws(corrupt(s=>{const duplicate=structuredClone(s.records.find(r=>r.id===corrected.id));duplicate.id='duplicate-correction';s.records.push(duplicate);}),/bereits vorhanden/);
+assert.throws(corrupt(s=>{const o=s.records.find(r=>r.id===original.id);o.data.correctsMeasurementId=corrected.id;o.data.correctionReason='Manipulation';}),/zyklische/);
+// Zweiter Korrekturschritt nach höher abgerechneter Teilmenge: Historie und
+// andere Teilmessung bleiben erhalten; Unterdeckung blockiert die Schlussrechnung.
+{
+  const {db:x}=create();
+  x.settings({wage:0,profit:0,agk:0,tax:19});
+  const kc=x.save('customers',{name:'Kettenprüfung'});
+  x.save('projects',{name:'Kettenprüfung',customerId:kc.id,phase:'Erfassung'});
+  const p=x.save('lv',{number:'01',text:'Dach',qty:10,unit:'m²',material:50},ok);
+  const o=x.issue('offers'),ord=x.save('orders',{title:'EP-Auftrag',offerId:o.id,date},ok);
+  const m=(title,length,extra={})=>x.save('measurements',{title,positionId:p.id,length,width:1,factor:1,plan:'P',date,...extra},ok);
+  const first=m('Teil 1',8),second=m('Teil 2',2);
+  x.issue('invoices',{orderId:ord.id,invoiceType:'Teilrechnung',percentage:80});
+  const revised=m('Teil 1 B',7,{correctsMeasurementId:first.id,correctionReason:'Plan B'});
+  assert.equal(x.measured(p.id),9);
+  const revisedAgain=m('Teil 1 C',5,{correctsMeasurementId:revised.id,correctionReason:'Plan C'});
+  assert.equal(x.measured(p.id),7);
+  assert.deepEqual(new Set(x.activeMeasurements(p.id).map(r=>r.id)),new Set([second.id,revisedAgain.id]));
+  assert.throws(()=>x.issue('invoices',{orderId:ord.id}),/unter bereits berechneten/);
+}
+// Separate Prüfung der tatsächlichen Service-Rollen (Memory-Repository, keine Produktion).
+(async()=>{
+  const repo=memoryRepository(),admin={id:'admin',name:'Test-Admin',role:'admin',tenantId:'testdach110'},editor={id:'editor',name:'Test-Erfassung',role:'editor',tenantId:'testdach110'},outsider={id:'fremd',name:'Fremd',role:'editor',tenantId:'testdach110'};
+  let pid=null,rev=0;
+  async function run(actor,method,args){const result=await execute(repo,actor,{method,args,revision:rev,projectId:pid});rev=result.state.revision;return result.state.records.find(r=>r.id===result.recordId);}
+  const cust=await run(admin,'save',['customers',{name:'Test 110 Server'}]);
+  const pr=await run(admin,'save',['projects',{name:'Test 110 Server',customerId:cust.id,phase:'Erfassung',memberIds:'editor'}]);pid=pr.id;
+  const pos=await run(admin,'save',['lv',{number:'01',text:'Dach',qty:115,unit:'m²',material:50},ok]);
+  const input={title:'Plan A',positionId:pos.id,length:12,width:10,factor:1,deduction:5,plan:'A',date};
+  const start=await run(admin,'save',['measurements',input,ok]);
+  const values={...input,title:'Plan B',deduction:6,plan:'B',correctsMeasurementId:start.id,correctionReason:'Öffnung korrigiert'};
+  await assert.rejects(run(outsider,'save',['measurements',values,{status:'Prüfung'}]),/Mitgliedschaft/);
+  await assert.rejects(run(editor,'save',['measurements',values,ok]),/Freigabeberechtigung/);
+  const pending=await run(editor,'save',['measurements',values,{status:'Prüfung'}]);
+  await assert.rejects(run(editor,'save',['measurements',values,{id:pending.id,...ok}]),/Freigabeberechtigung/);
+  const approved=await run(admin,'save',['measurements',values,{id:pending.id,...ok}]);
+  assert.equal(approved.owner,admin.name,'Freigabe an serverseitige Identität gebunden');
+  const state=(await repo.read(admin.tenantId)).state;state.selectedProject=pid;
+  const model=new Store({getItem:()=>JSON.stringify(state),setItem:()=>{}});assert.equal(model.measured(pos.id),114);
+  console.log('Testdach-110 bestanden: 115→114 m²; unveränderte Historie, offene Korrektur sperrt, doppelte/fremde Korrektur abgewiesen, Messnachweis gebunden, AZ/TR/SR + Nachtrag/Regie 7.300,00 € netto, Service-Rollen geprüft.');
+})().catch(err=>{console.error(err);process.exitCode=1;});
