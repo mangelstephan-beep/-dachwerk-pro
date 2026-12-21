@@ -159,3 +159,23 @@
   .dwp-workspace .dwp-stack-table .button{margin:0 6px 6px 0;font-size:13px;min-height:40px;padding:8px 10px;white-space:normal;text-align:left;line-height:1.25}
   .dwp-workspace .panel > .button{width:100%;white-space:normal;min-height:44px}
 }
+
+/* Modulkopf und Projektauswahl (Laptop/Tablet): Kopfbuttons in einer Reihe ohne einzelnen Umbruch, Projektauswahl klar hervorgehoben. */
+@media(min-width:651px) and (max-width:1180px){
+  .dwp-workspace .page-header{flex-direction:column;align-items:stretch;gap:14px}
+  .dwp-workspace .header-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;width:100%}
+  .dwp-workspace .header-actions .button{min-height:44px;white-space:normal;line-height:1.2}
+}
+.dwp-project-bar{border:1px solid #cfe6d9}
+.dwp-project-bar.needs-project{background:#fff9ea;border-color:#f0d48a}
+.dwp-project-bar.needs-project select{border-color:#d9a514;box-shadow:0 0 0 3px #f6e2a6}
+.dwp-project-bar.has-project select{font-weight:700;color:#15271e;border-color:#7fbf9b}
+.dwp-project-bar select{min-height:46px}
+.dwp-project-bar .dwp-project-context{font-size:14px;color:#3b5246}
+.dwp-project-bar.needs-project .dwp-project-context{color:#765400;font-weight:600}
+@media(min-width:651px){
+  .dwp-project-actions{width:auto;flex:1 1 100%}
+  .dwp-project-actions .button{min-height:42px}
+}
+.dwp-hint-mouse{display:none}
+@media(hover:hover) and (pointer:fine){.dwp-hint-touch{display:none}.dwp-hint-mouse{display:inline}}
