@@ -28,15 +28,14 @@ const json=(status,body)=>({ok:status<400,status,json:async()=>body});
   assert(q('#dwpu-create [name="password"]').value.length>=12,'Startpasswort-Vorschlag');
   const form=q('#dwpu-create');
   form.elements.name.value='Peter Meier';form.elements.username.value='meier';form.elements.role.value='viewer';form.elements.password.value='Ziegel-Rinne-4821!';
-  form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();await tick();
+  form.querySelector(`[name="projectIds"][value="${p1.id}"]`).checked=true;
+  form.elements.personnelId.value=pe.id;form.elements.allCalendars.checked=true;
+  form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));for(let i=0;i<5;i++)await tick();
   assert.equal(calls[0].action,'create');assert.equal(calls[0].username,'meier');
   assert(q('.dwp-credentials').textContent.includes('Ziegel-Rinne-4821!'),'Startpasswort einmal angezeigt');
   assert(q('.dwp-credentials a[href^="https://wa.me/?text="]'),'Zugangsdaten per WhatsApp');
-  // Nach dem Anlegen öffnen sich Rechte: Projekt anhaken und Personalsatz verknüpfen.
-  const edit=q('#dwpu-edit');assert(edit,'Rechte-Formular geöffnet');
-  edit.querySelector(`[name="projectIds"][value="${p1.id}"]`).checked=true;
-  edit.elements.personnelId.value=pe.id;edit.elements.allCalendars.checked=true;
-  edit.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));for(let i=0;i<5;i++)await tick();
+  assert(q('.dwp-credentials').textContent.includes('Kalender-Link'),'Kalender-Einrichtung erklärt');
+  // Konto, Projektfreigabe und Personalsatz werden in einem Schritt gespeichert.
   const access=calls.find(x=>x.method==='setUserAccess');
   assert.deepEqual(JSON.parse(JSON.stringify(access.args)),['u9',{projectIds:[p1.id],personnelId:pe.id,allCalendars:true,hidePhone:false}]);
   assert.equal(db.get(p1.id).data.memberIds,'u9');assert.equal(db.get(pe.id).data.userId,'u9');
