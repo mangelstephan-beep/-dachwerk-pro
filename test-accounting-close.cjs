@@ -81,9 +81,20 @@ function project(settings={},customer={name:'Hausverwaltung',customerType:'Gewer
   const h=lines[0].split(';');assert.equal(h.length,31,'31 Kopffelder');
   assert.deepEqual(h.slice(0,6),['"EXTF"','700','21','"Buchungsstapel"','13','20261201093015000']);
   assert.deepEqual([h[7],h[10],h[11],h[12],h[13],h[14],h[15],h[21],h[26]],['"RE"','1001','1','20260101','4','20261101','20261130','"EUR"','"03"']);
-  assert.equal(lines[1].split(';').length,14);assert.match(lines[1],/^Umsatz \(ohne Soll\/Haben-Kz\);Soll\/Haben-Kennzeichen;WKZ Umsatz;Kurs;/);
-  assert.equal(lines[2],'1190,00;"S";"EUR";;;;1400;8400;"";0511;"DWP-R-202611-0104/1";"";;"Rechnung Müller ""Dach"" & Söhne – Nord"');
-  assert.equal(lines[3],'500,50;"S";"EUR";;;;1200;1400;"";2011;"RE77";"";;"Zahlung"','Belegfeld 1 ohne Leerzeichen');
+  // Felder 1–37 in DATEV-Reihenfolge (Feld 20 Beleglink, 21/22 Beleginfo 1, 37 KOST1)
+  const cols=lines[1].split(';');assert.equal(cols.length,37);assert.match(lines[1],/^Umsatz \(ohne Soll\/Haben-Kz\);Soll\/Haben-Kennzeichen;WKZ Umsatz;Kurs;/);
+  assert.deepEqual([cols[13],cols[19],cols[20],cols[21],cols[34],cols[35],cols[36]],['Buchungstext','Beleglink','Beleginfo - Art 1','Beleginfo - Inhalt 1','Beleginfo - Art 8','Beleginfo - Inhalt 8','KOST1 - Kostenstelle']);
+  const tail=';;"";;"";;"";"";"";'+Array(14).fill('""').join(';')+';""';
+  assert.equal(lines[2],'1190,00;"S";"EUR";;;;1400;8400;"";0511;"DWP-R-202611-0104/1";"";;"Rechnung Müller ""Dach"" & Söhne – Nord"'+tail);
+  assert.equal(lines[3],'500,50;"S";"EUR";;;;1200;1400;"";2011;"RE77";"";;"Zahlung"'+tail,'Belegfeld 1 ohne Leerzeichen');
+  lines.slice(2,-1).forEach(l=>assert.equal(l.split(';').length,37,'jede Buchung hat 37 Felder'));
+  // Projekt als Beleginfo; KOST1 nur auf Wunsch, ohne Sonderzeichen und höchstens 36 Zeichen
+  const withProject=[{...rows[0],project:'Flachdach Muster',costCenter:'K-100 / Dach'}];
+  const p1=datevExtf(withProject,base).split('\r\n')[2].split(';');
+  assert.deepEqual([p1[20],p1[21],p1[36]],['"Projekt"','"Flachdach Muster"','""'],'KOST1 standardmäßig leer');
+  const p2=datevExtf(withProject,{...base,costCenter:true}).split('\r\n')[2].split(';');
+  assert.equal(p2[36],'"K100Dach"');
+  assert.equal(datevExtf([{...withProject[0],costCenter:'X'.repeat(50)}],{...base,costCenter:true}).split('\r\n')[2].split(';')[36],'"'+'X'.repeat(36)+'"');
   assert.throws(()=>datevExtf(rows,{...base,consultant:''}),/Beraternummer/);
   assert.throws(()=>datevExtf(rows,{...base,client:'0'}),/Mandantennummer/);
   assert.throws(()=>datevExtf(rows,{...base,to:''}),/Zeitraum/);
@@ -100,6 +111,12 @@ function project(settings={},customer={name:'Hausverwaltung',customerType:'Gewer
   db.settings({datevConsultant:'12345',datevClient:'678'});
   const file=db.datevExport({from:today,to:today});assert.equal(file.fileName,'EXTF_DachWerkPro_Buchungsstapel_'+today+'_'+today+'.csv');
   assert.match(file.text.split('\r\n')[2],/;1400;8400;"";/);
+  // Projekt und Kostenstelle kommen aus der Projektakte; KOST1 erst nach Einschalten unter Einstellungen
+  const row=()=>db.datevExport({from:today,to:today}).text.split('\r\n')[2].split(';');
+  assert.deepEqual([row()[20],row()[21],row()[36]],['"Projekt"','"Flachdach"','""']);
+  db.save('projects',{...db.project().data,costCenter:'KST 4711'},{id:db.project().id});
+  db.settings({datevCostCenter:'on'});assert.equal(db.data.settings.datevCostCenter,true);assert.equal(row()[36],'"KST4711"');
+  db.settings({datevCostCenter:false});assert.equal(row()[36],'""');
   db.settings({datevConsultant:''});assert.equal(db.data.settings.datevConsultant,undefined);
 }
 // Make: Monatsexport enthält den EXTF-Stapel nur mit Berater-/Mandantennummer; Download liefert Windows-1252.

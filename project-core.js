@@ -285,6 +285,7 @@
           round((q.price*(1-q.discount/100)+q.freight)/(q.baseQuantity ?? 1));
         }
         for(const m of r.dunnings || [])if(r.module!=='invoices' || !DUNNING_LEVELS.includes(m.level) || !validDate(m.date) || !validDate(m.deadline) || !DOC_NUMBER.test(String(m.number || '')) || ['open','fee','flatFee','interest','total'].some(k=>typeof m[k]!=='number' || !Number.isFinite(m[k]) || m[k]<0))throw Error('Sicherung: Mahnung ungültig.');
+        for(const m of r.dunnings || [])for(const x of m.sent || [])if(typeof x.to!=='string' || !x.to.includes('@') || Number.isNaN(Date.parse(x.at)))throw Error('Sicherung: Versandvermerk der Mahnung ungültig.');
         for(const o of r.payouts || [])if(r.module!=='incoming' || !OUTGOING_KINDS.includes(o.kind) || !validDate(o.date) || typeof o.amount!=='number' || !Number.isFinite(o.amount) || o.amount<=0)throw Error('Sicherung: Zahlungsausgang ungültig.');
         for(const a of r.assignments || [])if(r.module!=='personnel' || !data.records.some(p=>p.module==='projects' && p.id===a.projectId) || !a.start || !a.end || a.start>a.end)throw Error('Sicherung: Einsatzplanung ungültig.');
         for(const a of r.assignments || [])if(a.response!==undefined && !['Zugesagt','Abgesagt'].includes(a.response))throw Error('Sicherung: Rückmeldung zum Einsatz ungültig.');
@@ -569,6 +570,7 @@
         const v=String(values[k] ?? '').trim();
         if(!v)delete clean[k];else{if(!re.test(v) || (k==='datevConsultant' && Number(v)<1001) || Number(v)<1)throw Error(msg);clean[k]=v;}
       }
+      if(values.datevCostCenter!==undefined)clean.datevCostCenter=[true,'true','ja','on'].includes(values.datevCostCenter);
       if(values.fiscalYearStart!==undefined) {
         if(String(values.fiscalYearStart).trim()==='')delete clean.fiscalYearStart;
         else{clean.fiscalYearStart=Number(values.fiscalYearStart);if(!Number.isInteger(clean.fiscalYearStart) || clean.fiscalYearStart<1 || clean.fiscalYearStart>12)throw Error('Beginn Wirtschaftsjahr: Monat 1 bis 12.');}
@@ -1206,6 +1208,15 @@
       }[m.level];
       return {title:m.level+' '+m.number,number:m.number,level:m.level,date:m.date,deadline:m.deadline,recipient:[c.name,...customerAddressLines(c)].filter(Boolean),salutation:'Sehr geehrte Damen und Herren,',intro,lines,total:eur(m.total),closing:'Mit freundlichen Grüßen',reference:'Bitte geben Sie bei der Zahlung die Rechnungsnummer '+d.number+' an.'};
     }
+    // Versandvermerk einer per E-Mail gesendeten Mahnung. Nur über den Server nach erfolgreichem Versand (api/projects.js).
+    markDunningSent(invoiceId, dunningId, options={}) {
+      const invoice=this.get(invoiceId),m=(invoice?.dunnings || []).find(d=>d.id===dunningId);
+      if(invoice?.module!=='invoices' || invoice.projectId!==this.data.selectedProject || !m)throw Error('Mahnung im aktuellen Projekt auswählen.');
+      const to=String(options.to || '').trim();
+      if(!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(to) || to.length>254)throw Error('E-Mail-Adresse ungültig.');
+      const entry={to,at:new Date().toISOString(),owner:options.owner || 'Lokaler Testanwender'};
+      return this.transaction(m.level+' per E-Mail gesendet','invoices',invoice.id,d=>{const r=d.records.find(x=>x.id===invoice.id),x=r.dunnings.find(y=>y.id===dunningId);x.sent=[...(x.sent || []),entry];return entry;});
+    }
     // Zahlungsausgang an Lieferanten / Nachunternehmer zu einer freigegebenen Eingangsrechnung.
     payIncoming(incomingId, options={}) {
       const r=this.get(incomingId);
@@ -1234,12 +1245,13 @@
       for(const k of ['from','to'])if(range[k] && !validDate(range[k]))throw Error('Zeitraum ungültig.');
       const a=this.accounts(),small=this.data.settings.smallBusiness===true,rows=[];
       const projects=new Map(this.data.records.filter(r=>r.module==='projects').map(r=>[r.id,r.data.name]));
+      const costCenters=new Map(this.data.records.filter(r=>r.module==='projects').map(r=>[r.id,String(r.data.costCenter || '').trim()]));
       const inRange=day=>(!range.from || day>=range.from) && (!range.to || day<=range.to);
       const own=text=>/\b(\d{4,8})\b/.exec(String(text || ''))?.[1];
       const add=(date,document,text,debit,credit,amount,tax,source,projectId)=>{
         amount=round(amount);if(!amount || !inRange(date))return;
         if(amount<0)[debit,credit,amount]=[credit,debit,-amount];
-        rows.push({date,document:String(document || ''),text:String(text || '').replace(/\s+/g,' ').trim(),debit,credit,amount,tax:tax || 0,source,projectId,project:projects.get(projectId) || ''});
+        rows.push({date,document:String(document || ''),text:String(text || '').replace(/\s+/g,' ').trim(),debit,credit,amount,tax:tax || 0,source,projectId,project:projects.get(projectId) || '',costCenter:costCenters.get(projectId) || ''});
       };
       const revenue=d=>d.smallBusiness?a.revenueSmall:d.reverseCharge?a.revenue13b:d.tax===19?a.revenue19:d.tax===7?a.revenue7:a.revenueOther;
       for(const r of this.data.records) {
@@ -1271,7 +1283,7 @@
     // DATEV-Buchungsstapel (EXTF) für einen Zeitraum mit Berater-/Mandantennummer aus den Einstellungen.
     datevExport(range={}, now=new Date()) {
       const s=this.data.settings;
-      return {fileName:'EXTF_DachWerkPro_Buchungsstapel_'+range.from+'_'+range.to+'.csv',text:datevExtf(this.journal(range),{consultant:s.datevConsultant,client:s.datevClient,fiscalYearStart:s.fiscalYearStart,from:range.from,to:range.to,now})};
+      return {fileName:'EXTF_DachWerkPro_Buchungsstapel_'+range.from+'_'+range.to+'.csv',text:datevExtf(this.journal(range),{consultant:s.datevConsultant,client:s.datevClient,fiscalYearStart:s.fiscalYearStart,from:range.from,to:range.to,now,costCenter:s.datevCostCenter===true})};
     }
     // Kontensalden (Soll − Haben) aus dem Journal, z. B. 1400 = offene Forderungen inkl. Einbehalt.
     balances(range={}) {
@@ -1517,7 +1529,7 @@
     attach(id, file) {
       if(this.project()?.data.phase==='Abgeschlossen')throw Error('Abgeschlossenes Projekt zuerst mit Begründung wieder öffnen.');
       const record=this.get(id);
-      if(!record || record.projectId!==this.data.selectedProject || !['documents','defects','expert','acceptance','diary'].includes(record.module)) throw Error('Dateizuordnung ungültig.');
+      if(!record || record.projectId!==this.data.selectedProject || !['documents','defects','expert','acceptance','diary','incoming'].includes(record.module)) throw Error('Dateizuordnung ungültig.');
       if(file?.storageId) {
         if(typeof file.name!=='string'||file.name.length>240||!Number.isInteger(file.size)||file.size<1||file.size>67108864||!['application/pdf','image/jpeg','image/png','image/webp'].includes(file.mime)||! /^[a-f0-9]{64}$/.test(file.sha256 || '')||typeof file.storageId!=='string')throw Error('Gespeicherte Dateimetadaten ungültig.');
         return this.transaction('Originaldatei zentral zugeordnet',record.module,id,d=>{const r=d.records.find(x=>x.id===id);if(!r.attachments?.some(a=>a.storageId===file.storageId))r.attachments=[...(r.attachments || []),{...file,id:file.storageId}];});
@@ -1681,9 +1693,12 @@
     for(let y=Number(from.slice(0,4));y<=Number(to.slice(0,4)) && y<=Number(from.slice(0,4))+5;y++)out.push(...holidays(y,state).filter(h=>h.date>=from && h.date<=to));
     return out;
   }
-  // DATEV-Format „Buchungsstapel“ (EXTF, Version 700, Formatversion 13) mit den ersten 14 Standardfeldern.
+  // DATEV-Format „Buchungsstapel“ (EXTF, Version 700, Formatversion 13), Felder 1 bis 37 in DATEV-Reihenfolge:
+  // 1–14 Standardfelder, 21/22 Beleginfo „Projekt“, 37 KOST1 (nur wenn unter Einstellungen eingeschaltet).
   // Vor dem ersten produktiven Import mit dem Steuerberater testen. Kodierung: Windows-1252 (siehe cp1252).
-  const EXTF_COLUMNS=['Umsatz (ohne Soll/Haben-Kz)','Soll/Haben-Kennzeichen','WKZ Umsatz','Kurs','Basis-Umsatz','WKZ Basis-Umsatz','Konto','Gegenkonto (ohne BU-Schlüssel)','BU-Schlüssel','Belegdatum','Belegfeld 1','Belegfeld 2','Skonto','Buchungstext'];
+  const EXTF_COLUMNS=['Umsatz (ohne Soll/Haben-Kz)','Soll/Haben-Kennzeichen','WKZ Umsatz','Kurs','Basis-Umsatz','WKZ Basis-Umsatz','Konto','Gegenkonto (ohne BU-Schlüssel)','BU-Schlüssel','Belegdatum','Belegfeld 1','Belegfeld 2','Skonto','Buchungstext','Postensperre','Diverse Adressnummer','Geschäftspartnerbank','Sachverhalt','Zinssperre','Beleglink',...[1,2,3,4,5,6,7,8].flatMap(n=>['Beleginfo - Art '+n,'Beleginfo - Inhalt '+n]),'KOST1 - Kostenstelle'];
+  // KOST1: DATEV erlaubt höchstens 36 Zeichen; Leer- und Sonderzeichen werden entfernt.
+  const kost=v=>String(v || '').replace(/[^A-Za-z0-9]/g,'').slice(0,36);
   function datevExtf(rows, options={}) {
     const consultant=String(options.consultant || '').trim(),client=String(options.client || '').trim(),{from,to}=options;
     if(!/^\d{4,7}$/.test(consultant) || Number(consultant)<1001)throw Error('DATEV: Beraternummer (4 bis 7 Ziffern, ab 1001) unter Einstellungen → Buchhaltung eintragen.');
@@ -1698,7 +1713,8 @@
     const now=options.now instanceof Date?options.now:new Date(),stamp=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now).replace(/\D/g,'')+'000';
     const header=[q('EXTF'),700,21,q('Buchungsstapel'),13,stamp,'',q('RE'),q(''),q(''),consultant,client,d(fy(from)),length,d(from),d(to),q(String(options.label || 'DWP '+from+' bis '+to).slice(0,30)),q(''),1,0,0,q('EUR'),'',q(''),'','',q('03'),'','',q(''),q('')];
     const belegfeld=v=>String(v || '').replace(/[^A-Za-z0-9$&%*+\-/]/g,'').slice(0,36);
-    const lines=[header.join(';'),EXTF_COLUMNS.join(';'),...rows.map(r=>[Number(r.amount).toFixed(2).replace('.',','),q('S'),q('EUR'),'','','',r.debit,r.credit,q(''),r.date.slice(8,10)+r.date.slice(5,7),q(belegfeld(r.document)),q(''),'',q(String(r.text || '').slice(0,60))].join(';'))];
+    const info=r=>r.project?[q('Projekt'),q(String(r.project).slice(0,210))]:[q(''),q('')];
+    const lines=[header.join(';'),EXTF_COLUMNS.join(';'),...rows.map(r=>[Number(r.amount).toFixed(2).replace('.',','),q('S'),q('EUR'),'','','',r.debit,r.credit,q(''),r.date.slice(8,10)+r.date.slice(5,7),q(belegfeld(r.document)),q(''),'',q(String(r.text || '').slice(0,60)),'',q(''),'',q(''),'',q(''),...info(r),...Array(14).fill(q('')),q(options.costCenter?kost(r.costCenter):'')].join(';'))];
     return lines.join('\r\n')+'\r\n';
   }
   // Windows-1252 für DATEV. Zeichen außerhalb des Zeichensatzes werden durch „?“ ersetzt.

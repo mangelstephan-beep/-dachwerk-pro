@@ -20,7 +20,7 @@ function createHandler(deps={sessionFromRequest,repository,fileRepository,access
    if(!record)throw failure('Projektvorgang fehlt.',403);
    if(!projectAccess(actor,current.state.records.find(r=>r.id===record.projectId&&r.module==='projects')))throw failure('Keine Projektmitgliedschaft.',403);
    if(body.action==='start') {
-    if(!['admin','manager','editor'].includes(actor.role)||!['documents','expert','defects','diary','acceptance'].includes(record.module))throw failure('Dateiupload nicht zugelassen.',403);
+    if(!['admin','manager','editor'].includes(actor.role)||!['documents','expert','defects','diary','acceptance','incoming'].includes(record.module))throw failure('Dateiupload nicht zugelassen.',403);
     if(current.state.records.find(r=>r.id===record.projectId)?.data.phase==='Abgeschlossen')throw failure('Abgeschlossenes Projekt zuerst wieder öffnen.');
     return res.status(200).json(await files.start(actor,record,body.file));
    }
