@@ -3,7 +3,7 @@
   const core=window.DWPProject, main=document.querySelector('#main-content');
   let db, current='dashboard', editing=null, search='', signatureStrokes=[], importPreview=null, excelSource=null, selectionKey=null, importRead=null;
   let priceSource=null, pricePreview=null, priceReadToken=0, lvPrefill=null, knowledgePrefill=null;
-  let moduleTrail=[], renderingModule=false, subpage=false, autoSelectedProject=null;
+  let moduleTrail=[], renderingModule=false, subpage=false, autoSelectedProject=null, linkSearch='';
   const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
   const money=v=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(v||0);
   const verified=id=>window.DWPRemote?.active===true&&window.DWPVerification?.isVerified(id)===true;
@@ -22,7 +22,7 @@
   const moduleUrl=(id,withProject=false)=>{const url=new URL(window.location.href);url.searchParams.set('start','app');url.searchParams.set('module',validModule(id)?id:'dashboard');
     // Der Direktlink trägt das aktuelle Projekt mit, damit ein geteilter oder gespeicherter Link im richtigen Projekt öffnet.
     if(withProject){if(db?.project())url.searchParams.set('project',db.data.selectedProject);else url.searchParams.delete('project');}
-    url.hash='';return url;};
+    url.searchParams.delete('suche');url.hash='';return url;};
   window.DWPWorkspace={get store(){return db;},open:openModule,start(){
     const requested=new URLSearchParams(window.location.search).get('module'),linkedProject=new URLSearchParams(window.location.search).get('project');
     if(linkedProject && !window.DWPRemote?.active && db.get(linkedProject)?.module==='projects' && db.data.selectedProject!==linkedProject){try{selectProject(linkedProject);}catch(_error){/* Ungültiger Link: Auswahl bleibt unverändert. */}}
@@ -34,9 +34,18 @@
     // Direktlinks (…&project=<id>) gelten nur beim ersten Laden der Seite, nicht bei einem Kontowechsel im selben Fenster.
     const linked=selectionKey===null?new URLSearchParams(window.location.search).get('project'):null;
     const isProject=id=>Boolean(id) && data.records?.some(r=>r.id===id && r.module==='projects');
+    // Suchlinks (…&suche=<Kunde oder Projekt>): genau ein Treffer wird geöffnet, sonst wählt der Benutzer aus der gefilterten Liste.
+    // Nie ersatzweise ein anderes Projekt öffnen, damit nichts in der falschen Projektakte landet.
+    if(selectionKey===null)linkSearch=isProject(linked)?'':(new URLSearchParams(window.location.search).get('suche') || '').trim();
+    else if(selectionKey!==key)linkSearch='';
+    const found=linkSearch?searchProjects(linkSearch,data.records):[];
     // Reihenfolge: Direktlink → Serverauswahl → bisherige Auswahl in diesem Fenster → gemerkte Auswahl → zuletzt bearbeitetes Projekt.
-    const chosen=[linked,data.selectedProject,selectionKey===key?db.data.selectedProject:null,remembered].find(isProject) || null;
-    const selected=chosen || latestProjectId(data.records);
+    // Archiv- und Testprojekte zählen als gemerkte Auswahl nur, wenn sie in diesem Fenster bewusst gewählt wurden.
+    const usable=id=>isProject(id) && (!isInactiveProject(data.records.find(r=>r.id===id)) || manuallyChosen(key)===id);
+    const fallback=linkSearch?(found.length===1?found[0].id:null):usable(remembered)?remembered:null;
+    const chosen=[linked,data.selectedProject,selectionKey===key?db.data.selectedProject:null,fallback].find(isProject) || null;
+    if(chosen)linkSearch='';
+    const selected=chosen || (linkSearch?null:latestProjectId(data.records));
     let raw=JSON.stringify(data);
     db=new core.Store({getItem:()=>raw,setItem:(_key,value)=>{raw=value;}});
     db.data.selectedProject=selected && db.get(selected)?.module==='projects'?selected:null;
@@ -45,9 +54,21 @@
     selectionKey=key;rememberProject();
     state.currentUser=user.name || user.id;
   }};
+  // Archivierte Projekte sowie Abnahme- und Testprojekte sind an ihrem Namen erkennbar.
+  function isInactiveProject(project){
+    return /^\s*(archiv\b|abnahme\s+\d|test\b|test(dach|projekt|lauf|kunde))|\(testprojekt\)/i.test(project?.data?.name || '');
+  }
+  const projectSearchText=(r,records)=>[r.data.name,r.data.number,r.data.costCenter,r.data.address,records.find(c=>c.id===r.data.customerId)?.data.name].filter(Boolean).join(' ').toLocaleLowerCase('de');
+  const matchesSearch=(text,term)=>term.toLocaleLowerCase('de').split(/\s+/).filter(Boolean).every(word=>text.includes(word));
+  function searchProjects(term,records=[]){
+    return records.filter(r=>r.module==='projects' && !isInactiveProject(r) && matchesSearch(projectSearchText(r,records),term));
+  }
+  function manuallyChosen(key){try{return window.sessionStorage.getItem(key+':bewusst');}catch(_error){return null;}}
   // Zuletzt bearbeitetes Projekt: jüngste Änderung am Projekt selbst oder an einem seiner Vorgänge.
+  // Archiv- und Testprojekte kommen nur in Frage, wenn es keine anderen Projekte gibt.
   function latestProjectId(records=[]){
-    const projects=new Set(records.filter(r=>r.module==='projects').map(r=>r.id));
+    const all=records.filter(r=>r.module==='projects'),real=all.filter(r=>!isInactiveProject(r));
+    const projects=new Set((real.length?real:all).map(r=>r.id));
     let best=null;
     records.forEach((r,index)=>{
       const id=r.module==='projects'?r.id:r.projectId;
@@ -88,14 +109,15 @@
   function selectProject(id) {
     if(window.DWPRemote?.active){if(db.get(id)?.module!=='projects')throw Error('Projekt fehlt.');db.data.selectedProject=id;}
     else db.select(id);
-    autoSelectedProject=null;
+    autoSelectedProject=null;linkSearch='';
+    if(selectionKey)try{window.sessionStorage.setItem(selectionKey+':bewusst',id);}catch(_error){/* Speicher nicht verfügbar. */}
     rememberProject();
   }
   function projectGestureRows() {
     const projects=core.sortRecords('projects',db.list('projects'));
     if(!projects.length)return '<p>Keine Projekte vorhanden.</p>';
     const canDelete=!window.DWPRemote?.active || state.currentRole==='admin';
-    return `<div class="dwp-project-gesture-list" id="dwp-project-gesture-list">${projects.map(r=>`<div class="dwp-project-gesture" data-project-gesture="${esc(r.id)}" data-project-search="${esc([r.data.name,r.data.number,r.data.costCenter,r.data.address].filter(Boolean).join(' ').toLocaleLowerCase('de'))}" tabindex="0" role="group" aria-label="${esc(r.data.name)}"><div class="dwp-project-gesture-info"><strong>${esc(r.data.name)}</strong><small>${esc(r.data.costCenter || r.data.address || '')} · ${db.data.records.filter(x=>x.projectId===r.id).length} Vorgänge</small></div><div class="dwp-project-gesture-actions">${btn('Öffnen','project-select',r.id)}${canDelete?btn('⋯','project-actions',r.id):''}<button type="button" class="button button-danger" data-dwp="delete-project-row" data-id="${esc(r.id)}" hidden>Löschen</button></div></div>`).join('')}</div>`;
+    return `<div class="dwp-project-gesture-list" id="dwp-project-gesture-list">${projects.map(r=>`<div class="dwp-project-gesture" data-project-gesture="${esc(r.id)}" data-project-search="${esc(projectSearchText(r,db.data.records))}" ${linkSearch && !matchesSearch(projectSearchText(r,db.data.records),linkSearch)?'hidden':''} tabindex="0" role="group" aria-label="${esc(r.data.name)}"><div class="dwp-project-gesture-info"><strong>${esc(r.data.name)}</strong><small>${esc(r.data.costCenter || r.data.address || '')} · ${db.data.records.filter(x=>x.projectId===r.id).length} Vorgänge</small></div><div class="dwp-project-gesture-actions">${btn('Öffnen','project-select',r.id)}${canDelete?btn('⋯','project-actions',r.id):''}<button type="button" class="button button-danger" data-dwp="delete-project-row" data-id="${esc(r.id)}" hidden>Löschen</button></div></div>`).join('')}</div>`;
   }
   function revealProjectDelete(id) {
     main.querySelectorAll('[data-project-gesture]').forEach(row=>{
@@ -106,8 +128,8 @@
   }
   function projectBar() {
     const projects=core.sortRecords('projects',db.list('projects')),central=window.DWPRemote?.active;
-    const hint=db.project()?[names(db.project().data.customerId),autoSelectedProject===db.data.selectedProject?'Zuletzt bearbeitet – automatisch geöffnet':''].filter(Boolean).join(' · '):projects.length?'Bitte ein vorhandenes Projekt auswählen.':central?'In diesem Benutzerbestand sind noch keine Projekte gespeichert.':'Zuerst Kunde und Projekt anlegen';
-    return `<div class="dwp-project-bar${db.project()?' has-project':' needs-project'}"><label title="Projekt lange drücken, um es zu löschen">Aktuelles Projekt<select id="dwp-project" ${projects.length?'':'disabled'}><option value="">${projects.length?'Projekt auswählen':'Noch kein Projekt vorhanden'}</option>${projects.map(r=>`<option value="${esc(r.id)}" ${db.data.selectedProject===r.id?'selected':''}>${esc(r.data.name)}</option>`).join('')}</select></label><p class="dwp-project-context">${esc(hint)}</p><div class="dwp-project-actions">${central?btn('Projekte neu laden','server-reload'):''}${btn('+ Kunde','open','customers')}${btn('+ Projekt','open','projects')}${db.project() && (!central || state.currentRole==='admin')?btn('Projekt löschen','delete-project'):''}</div><details class="dwp-current-projects"><summary>Aktuelle Projekte (${projects.length})<small class="dwp-summary-hint"><span class="dwp-hint-touch">Zum Löschen lang drücken oder nach links wischen</span><span class="dwp-hint-mouse">Zum Löschen „⋯“ neben dem Projekt wählen</span></small></summary><div class="dwp-project-finder"><label>Projekt suchen (Name, Nummer oder Kostenstelle)<input id="dwp-project-filter" type="search" autocomplete="off" placeholder="z. B. HIT 80008" aria-controls="dwp-project-gesture-list"></label><p id="dwp-project-filter-feedback" role="status" aria-live="polite"></p></div>${projectGestureRows()}</details></div>`;
+    const hint=db.project()?[names(db.project().data.customerId),autoSelectedProject===db.data.selectedProject?'Zuletzt bearbeitet – automatisch geöffnet':''].filter(Boolean).join(' · '):linkSearch?`Gesucht: „${linkSearch}“ – bitte unten das passende Projekt öffnen oder neu anlegen.`:projects.length?'Bitte ein vorhandenes Projekt auswählen.':central?'In diesem Benutzerbestand sind noch keine Projekte gespeichert.':'Zuerst Kunde und Projekt anlegen';
+    return `<div class="dwp-project-bar${db.project()?' has-project':' needs-project'}"><label title="Projekt lange drücken, um es zu löschen">Aktuelles Projekt<select id="dwp-project" ${projects.length?'':'disabled'}><option value="">${projects.length?'Projekt auswählen':'Noch kein Projekt vorhanden'}</option>${projects.map(r=>`<option value="${esc(r.id)}" ${db.data.selectedProject===r.id?'selected':''}>${esc(r.data.name)}</option>`).join('')}</select></label><p class="dwp-project-context">${esc(hint)}</p><div class="dwp-project-actions">${central?btn('Projekte neu laden','server-reload'):''}${btn('+ Kunde','open','customers')}${btn('+ Projekt','open','projects')}${db.project() && (!central || state.currentRole==='admin')?btn('Projekt löschen','delete-project'):''}</div><details class="dwp-current-projects"${linkSearch?' open':''}><summary>Aktuelle Projekte (${projects.length})<small class="dwp-summary-hint"><span class="dwp-hint-touch">Zum Löschen lang drücken oder nach links wischen</span><span class="dwp-hint-mouse">Zum Löschen „⋯“ neben dem Projekt wählen</span></small></summary><div class="dwp-project-finder"><label>Projekt suchen (Name, Kunde, Nummer oder Kostenstelle)<input id="dwp-project-filter" type="search" autocomplete="off" placeholder="z. B. HIT 80008" value="${esc(linkSearch)}" aria-controls="dwp-project-gesture-list"></label><p id="dwp-project-filter-feedback" role="status" aria-live="polite">${linkSearch?esc(`${projects.filter(r=>matchesSearch(projectSearchText(r,db.data.records),linkSearch)).length} von ${projects.length} Projekten gefunden.`):''}</p></div>${projectGestureRows()}</details></div>`;
   }
 
   function promptProjectDeletion(projectId=db.data.selectedProject) {
@@ -1567,7 +1589,7 @@
       const rows=Array.from(main.querySelectorAll('[data-project-gesture]'));
       let matches=0;
       rows.forEach(row=>{
-        const visible=!term || (row.dataset.projectSearch || '').includes(term);
+        const visible=!term || matchesSearch(row.dataset.projectSearch || '',term);
         row.hidden=!visible;
         if(visible)matches++;
       });
