@@ -98,7 +98,7 @@ assert.equal(allowed({art:'unbekannt'},'admin'),false);
   // Einbindung in Modul 33, 34 und Übersicht
   const wf=fs.readFileSync(path.join(__dirname,'project-workflows.js'),'utf8'),index=fs.readFileSync(path.join(__dirname,'index.html'),'utf8');
   assert.match(wf,/knowledgeRegisterPanel\(list\)\+berichte\('monatscheck'\)/);
-  assert.match(wf,/integration\+=berichte\('freitag'\)\+berichte\('mandat'\)/);
+  assert.match(wf,/integration=berichte\('freitag'\)\+berichte\('mandat'\)\+integration/);
   assert.match(wf,/berichte\('alle',\{compact:true\}\)/);
   assert.match(wf,/window\.DWPBerichteView\?\.hydrate\(main\)/);
   assert.ok(index.indexOf('/berichte-view.js')>0 && index.indexOf('/berichte-view.js')<index.indexOf('/project-workflows.js'));

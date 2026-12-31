@@ -179,3 +179,9 @@
 }
 .dwp-hint-mouse{display:none}
 @media(hover:hover) and (pointer:fine){.dwp-hint-touch{display:none}.dwp-hint-mouse{display:inline}}
+
+/* Ausschreibungsmonitor: Projektblock eingeklappt, damit die Vergaben oben stehen. */
+.dwp-project-fold{margin-bottom:16px;border:1px solid #cfe6d9;border-radius:10px;background:#edf6f0}
+.dwp-project-fold > summary{cursor:pointer;min-height:44px;padding:12px 14px;font-weight:700;color:#15271e;overflow-wrap:anywhere}
+.dwp-project-fold > summary small{display:block;margin-top:2px;font-size:12px;font-weight:400;color:#586e63}
+.dwp-project-fold > .dwp-project-bar{margin:0;border-width:1px 0 0;border-radius:0 0 10px 10px}
