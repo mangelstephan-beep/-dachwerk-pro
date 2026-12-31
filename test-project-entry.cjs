@@ -14,7 +14,7 @@ assert.equal(q('#dwp-record [name="module"]').value,'customers');
 assert.equal(revealed,q('#dwp-record'));
 assert.equal(w.document.activeElement,q('#dwp-record'),'Form gets focus without focusing an input and raising the keyboard');
 const customer=w.DWPWorkspace.store.save('customers',{name:'Testkunde'});
-const project=w.DWPWorkspace.store.save('projects',{name:'Testdach',customerId:customer.id,phase:'Erfassung'});
+const project=w.DWPWorkspace.store.save('projects',{name:'Erstes Dach',customerId:customer.id,phase:'Erfassung'});
 click('projects');
 assert.equal(q('#dwp-record [name="module"]').value,'projects');
 assert.equal(revealed,q('#dwp-record'));
