@@ -2,7 +2,8 @@ const {sessionFromRequest}=require('../lib/auth.cjs');
 const {repository}=require('../lib/project-repository.cjs');
 const {execute,visibleState}=require('../lib/project-service.cjs');
 const {createSync}=require('../lib/make-sync.cjs');
-function createHandler(deps={sessionFromRequest,repository,makeSync:()=>createSync()}) {
+const {sendDunningMail}=require('../lib/dunning-mail.cjs');
+function createHandler(deps={sessionFromRequest,repository,makeSync:()=>createSync(),sendDunningMail}) {
   return async function(req,res) {
     res.setHeader('Cache-Control','private, no-store');res.setHeader('Vary','Cookie');
     try {
@@ -19,7 +20,7 @@ function createHandler(deps={sessionFromRequest,repository,makeSync:()=>createSy
       if(!String(req.headers['content-type'] || '').startsWith('application/json'))throw Object.assign(Error('JSON-Anfrage erforderlich.'),{status:415});
       const body=typeof req.body==='string'?JSON.parse(req.body):req.body;
       if(!body || JSON.stringify(body).length>3_500_000)throw Object.assign(Error('Vorgang zu groß oder ungültig.'),{status:413});
-      const result=await execute(db,actor,body);
+      const result=body.method==='sendDunningMail'?await (deps.sendDunningMail || sendDunningMail)(db,actor,body):await execute(db,actor,body);
       // Neues Projekt: Ordner aus der Projektvorlage in Dropbox anlegen (über Make, falls eingerichtet).
       if(body.method==='save' && body.args?.[0]==='projects' && !body.args?.[2]?.id && result.recordId && deps.makeSync) {
         const project=result.state?.records?.find(r=>r.id===result.recordId && r.module==='projects');
