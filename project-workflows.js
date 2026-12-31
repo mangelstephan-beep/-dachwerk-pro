@@ -3,7 +3,7 @@
   const core=window.DWPProject, main=document.querySelector('#main-content');
   let db, current='dashboard', editing=null, search='', signatureStrokes=[], importPreview=null, excelSource=null, selectionKey=null, importRead=null;
   let priceSource=null, pricePreview=null, priceReadToken=0, lvPrefill=null, knowledgePrefill=null;
-  let moduleTrail=[], renderingModule=false, subpage=false;
+  let moduleTrail=[], renderingModule=false, subpage=false, autoSelectedProject=null;
   const esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
   const money=v=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(v||0);
   const verified=id=>window.DWPRemote?.active===true&&window.DWPVerification?.isVerified(id)===true;
@@ -19,7 +19,10 @@
     main.innerHTML=panel('Bestand kann nicht geöffnet werden',`<p>${esc(error.message)}</p><p>Der vorhandene Speicher wird nicht überschrieben.</p>`);return;
   }
   const validModule=id=>Object.hasOwn(core.definitions,id) || ['dashboard','workflow','access','audit','help','settings','register','users','backup'].includes(id);
-  const moduleUrl=id=>{const url=new URL(window.location.href);url.searchParams.set('start','app');url.searchParams.set('module',validModule(id)?id:'dashboard');url.hash='';return url;};
+  const moduleUrl=(id,withProject=false)=>{const url=new URL(window.location.href);url.searchParams.set('start','app');url.searchParams.set('module',validModule(id)?id:'dashboard');
+    // Der Direktlink trägt das aktuelle Projekt mit, damit ein geteilter oder gespeicherter Link im richtigen Projekt öffnet.
+    if(withProject){if(db?.project())url.searchParams.set('project',db.data.selectedProject);else url.searchParams.delete('project');}
+    url.hash='';return url;};
   window.DWPWorkspace={get store(){return db;},open:openModule,start(){
     const requested=new URLSearchParams(window.location.search).get('module'),linkedProject=new URLSearchParams(window.location.search).get('project');
     if(linkedProject && !window.DWPRemote?.active && db.get(linkedProject)?.module==='projects' && db.data.selectedProject!==linkedProject){try{selectProject(linkedProject);}catch(_error){/* Ungültiger Link: Auswahl bleibt unverändert. */}}
@@ -27,24 +30,48 @@
     openModule(requested?(validModule(requested)?requested:'dashboard'):(viewsToModule[state.currentView] || 'dashboard'));
   },acceptServerState(data,user){
     const key='dwp-selected-project:'+user.id;
-    let remembered=null;
-    try{remembered=sessionStorage.getItem(key);}catch(_error){/* Selection remains usable when storage is unavailable. */}
-    // Direktlinks aus dem Änderungsprotokoll (…&project=<id>) öffnen den Vorgang im richtigen Projekt.
-    const linked=selectionKey===key?null:new URLSearchParams(window.location.search).get('project');
-    const selected=(linked && data.records?.some(r=>r.id===linked && r.module==='projects')?linked:null) || data.selectedProject || (selectionKey===key?db.data.selectedProject:null) || remembered;
+    const remembered=readRemembered(key);
+    // Direktlinks (…&project=<id>) gelten nur beim ersten Laden der Seite, nicht bei einem Kontowechsel im selben Fenster.
+    const linked=selectionKey===null?new URLSearchParams(window.location.search).get('project'):null;
+    const isProject=id=>Boolean(id) && data.records?.some(r=>r.id===id && r.module==='projects');
+    // Reihenfolge: Direktlink → Serverauswahl → bisherige Auswahl in diesem Fenster → gemerkte Auswahl → zuletzt bearbeitetes Projekt.
+    const chosen=[linked,data.selectedProject,selectionKey===key?db.data.selectedProject:null,remembered].find(isProject) || null;
+    const selected=chosen || latestProjectId(data.records);
     let raw=JSON.stringify(data);
     db=new core.Store({getItem:()=>raw,setItem:(_key,value)=>{raw=value;}});
-    if(selected && db.get(selected)?.module==='projects')db.data.selectedProject=selected;
+    db.data.selectedProject=selected && db.get(selected)?.module==='projects'?selected:null;
+    autoSelectedProject=!chosen && db.data.selectedProject?db.data.selectedProject:null;
     if(selectionKey!==key){feedInfo=null;feedUrl='';}
     selectionKey=key;rememberProject();
     state.currentUser=user.name || user.id;
   }};
+  // Zuletzt bearbeitetes Projekt: jüngste Änderung am Projekt selbst oder an einem seiner Vorgänge.
+  function latestProjectId(records=[]){
+    const projects=new Set(records.filter(r=>r.module==='projects').map(r=>r.id));
+    let best=null;
+    records.forEach((r,index)=>{
+      const id=r.module==='projects'?r.id:r.projectId;
+      if(!projects.has(id))return;
+      const time=Date.parse(r.updatedAt || r.createdAt || '') || 0;
+      if(!best || time>best.time || (time===best.time && index>=best.index))best={id,time,index};
+    });
+    return best?.id || null;
+  }
+  // Auswahl je Benutzer merken: im Fenster (sessionStorage) und dauerhaft auf dem Gerät (localStorage), damit sie nach Neustart der App erhalten bleibt.
+  function readRemembered(key){
+    for(const storage of [()=>window.sessionStorage,()=>window.localStorage]){
+      try{const value=storage().getItem(key);if(value)return value;}catch(_error){/* Speicher nicht verfügbar: Auswahl bleibt trotzdem nutzbar. */}
+    }
+    return null;
+  }
   function rememberProject(){
     if(!selectionKey)return;
-    try{
-      if(db.project())sessionStorage.setItem(selectionKey,db.data.selectedProject);
-      else sessionStorage.removeItem(selectionKey);
-    }catch(_error){/* Remembering a selection must never prevent server work. */}
+    for(const storage of [()=>window.sessionStorage,()=>window.localStorage]){
+      try{
+        if(db.project())storage().setItem(selectionKey,db.data.selectedProject);
+        else storage().removeItem(selectionKey);
+      }catch(_error){/* Remembering a selection must never prevent server work. */}
+    }
   }
   function updateNavigationCounts(){
     const counts={projects:db.list('projects').length,invoices:db.data.records.filter(r=>r.module==='incoming' && r.status!=='Erledigt').length};
@@ -61,6 +88,7 @@
   function selectProject(id) {
     if(window.DWPRemote?.active){if(db.get(id)?.module!=='projects')throw Error('Projekt fehlt.');db.data.selectedProject=id;}
     else db.select(id);
+    autoSelectedProject=null;
     rememberProject();
   }
   function projectGestureRows() {
@@ -78,8 +106,8 @@
   }
   function projectBar() {
     const projects=core.sortRecords('projects',db.list('projects')),central=window.DWPRemote?.active;
-    const hint=db.project()?names(db.project().data.customerId):projects.length?'Bitte ein vorhandenes Projekt auswählen.':central?'In diesem Benutzerbestand sind noch keine Projekte gespeichert.':'Zuerst Kunde und Projekt anlegen';
-    return `<div class="dwp-project-bar"><label title="Projekt lange drücken, um es zu löschen">Aktuelles Projekt<select id="dwp-project" ${projects.length?'':'disabled'}><option value="">${projects.length?'Projekt auswählen':'Noch kein Projekt vorhanden'}</option>${projects.map(r=>`<option value="${esc(r.id)}" ${db.data.selectedProject===r.id?'selected':''}>${esc(r.data.name)}</option>`).join('')}</select></label><p class="dwp-project-context">${esc(hint)}</p><div class="dwp-project-actions">${central?btn('Projekte neu laden','server-reload'):''}${btn('+ Kunde','open','customers')}${btn('+ Projekt','open','projects')}${db.project() && (!central || state.currentRole==='admin')?btn('Projekt löschen','delete-project'):''}</div><details class="dwp-current-projects"><summary>Aktuelle Projekte (${projects.length}) · lang drücken oder nach links wischen</summary><div class="dwp-project-finder"><label>Projekt suchen (Name, Nummer oder Kostenstelle)<input id="dwp-project-filter" type="search" autocomplete="off" placeholder="z. B. HIT 80008" aria-controls="dwp-project-gesture-list"></label><p id="dwp-project-filter-feedback" role="status" aria-live="polite"></p></div>${projectGestureRows()}</details></div>`;
+    const hint=db.project()?[names(db.project().data.customerId),autoSelectedProject===db.data.selectedProject?'Zuletzt bearbeitet – automatisch geöffnet':''].filter(Boolean).join(' · '):projects.length?'Bitte ein vorhandenes Projekt auswählen.':central?'In diesem Benutzerbestand sind noch keine Projekte gespeichert.':'Zuerst Kunde und Projekt anlegen';
+    return `<div class="dwp-project-bar${db.project()?' has-project':' needs-project'}"><label title="Projekt lange drücken, um es zu löschen">Aktuelles Projekt<select id="dwp-project" ${projects.length?'':'disabled'}><option value="">${projects.length?'Projekt auswählen':'Noch kein Projekt vorhanden'}</option>${projects.map(r=>`<option value="${esc(r.id)}" ${db.data.selectedProject===r.id?'selected':''}>${esc(r.data.name)}</option>`).join('')}</select></label><p class="dwp-project-context">${esc(hint)}</p><div class="dwp-project-actions">${central?btn('Projekte neu laden','server-reload'):''}${btn('+ Kunde','open','customers')}${btn('+ Projekt','open','projects')}${db.project() && (!central || state.currentRole==='admin')?btn('Projekt löschen','delete-project'):''}</div><details class="dwp-current-projects"><summary>Aktuelle Projekte (${projects.length})<small class="dwp-summary-hint"><span class="dwp-hint-touch">Zum Löschen lang drücken oder nach links wischen</span><span class="dwp-hint-mouse">Zum Löschen „⋯“ neben dem Projekt wählen</span></small></summary><div class="dwp-project-finder"><label>Projekt suchen (Name, Nummer oder Kostenstelle)<input id="dwp-project-filter" type="search" autocomplete="off" placeholder="z. B. HIT 80008" aria-controls="dwp-project-gesture-list"></label><p id="dwp-project-filter-feedback" role="status" aria-live="polite"></p></div>${projectGestureRows()}</details></div>`;
   }
 
   function promptProjectDeletion(projectId=db.data.selectedProject) {
@@ -177,7 +205,7 @@
     const mod=core.definitions[current], isGlobal=mod?.scope==='global' && !['customers','projects'].includes(current);
     const subtitle=moduleSubtitles[current] || (isGlobal?'Betriebsweite Stammdaten für alle Projekte.':'Gemeinsame Projektakte mit nachvollziehbaren Freigaben und Dokumentfassungen.');
     const context=isGlobal?`<p class="dwp-global-note"><strong>Betriebsweite Stammdaten</strong> · Kein Projekt erforderlich. Einträge stehen in allen Projekten zur Verfügung.</p>`:projectBar();
-    return `<nav class="dwp-module-navigation" aria-label="Modulnavigation">${btn('← Zurück','module-back')}${btn('Alle Module','open','dashboard')}<a class="button button-secondary" data-dwp="direct-link" href="${esc(moduleUrl(current).href)}">Direktlink</a>${LIVE_DB_MODULES.includes(current) && db.project()?liveContribution():''}</nav><header class="page-header"><div><span class="eyebrow">DachWerk Pro · Verbundene Arbeitsmodule</span><h1 tabindex="-1">${esc(name)}</h1><p>${esc(subtitle)}</p></div><div class="header-actions">${btn('Workflow','open','workflow')}${btn('Zugriff und Nutzung','open','access')}${btn('Logbuch','open','audit')}${btn('Sicherung','open','backup')}</div></header><p class="dwp-local-note">Lokaler Testbetrieb · Daten bleiben in diesem Browser. Produktive Benutzerrechte, Cloud-Ablage und Schnittstellen sind noch nicht freigegeben.</p>${context}`;
+    return `<nav class="dwp-module-navigation" aria-label="Modulnavigation">${btn('← Zurück','module-back')}${btn('Alle Module','open','dashboard')}<a class="button button-secondary" data-dwp="direct-link" href="${esc(moduleUrl(current,true).href)}">Direktlink</a>${LIVE_DB_MODULES.includes(current) && db.project()?liveContribution():''}</nav><header class="page-header"><div><span class="eyebrow">DachWerk Pro · Verbundene Arbeitsmodule</span><h1 tabindex="-1">${esc(name)}</h1><p>${esc(subtitle)}</p></div><div class="header-actions">${btn('Workflow','open','workflow')}${btn('Zugriff und Nutzung','open','access')}${btn('Logbuch','open','audit')}${btn('Sicherung','open','backup')}</div></header><p class="dwp-local-note">Lokaler Testbetrieb · Daten bleiben in diesem Browser. Produktive Benutzerrechte, Cloud-Ablage und Schnittstellen sind noch nicht freigegeben.</p>${context}`;
   }
   function shell(name,body) {
     subpage=!renderingModule;
@@ -192,14 +220,14 @@
   }
   function showError(e) {const el=main.querySelector('#dwp-error');if(el){el.textContent=e.message || String(e);el.scrollIntoView({block:'nearest'});}}
   function notice(text) {showToast('DachWerk Pro',text);}
-  function table(headers,rows) {
-    return `<div class="data-table-wrap"><table class="data-table"><thead><tr>${headers.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(cells=>`<tr>${cells.map((c,i)=>`<td${/^(Menge|Einheit|EP|GP|Netto|Brutto|Betrag|USt)( |$)/.test(headers[i])?' class="dwp-numeric"':''}>${c}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}">Noch keine Einträge im aktuellen Bestand.</td></tr>`}</tbody></table></div>`;
+  function table(headers,rows,options={}) {
+    return `<div class="data-table-wrap${options.stack?' dwp-stack-wrap':''}"><table class="data-table${options.stack?' dwp-stack-table':''}"><thead><tr>${headers.map(h=>`<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(cells=>`<tr>${cells.map((c,i)=>`<td data-label="${esc(headers[i])}"${/^(Menge|Einheit|EP|GP|Netto|Brutto|Betrag|USt)( |$)/.test(headers[i])?' class="dwp-numeric"':''}>${c}</td>`).join('')}</tr>`).join(''):`<tr><td colspan="${headers.length}">Noch keine Einträge im aktuellen Bestand.</td></tr>`}</tbody></table></div>`;
   }
   function workflowPanel() {
     const flow=db.workflow();
     const phases=core.definitions.projects.fields.find(f=>f.key==='phase').options;
     const next=phases[phases.indexOf(flow.phase)+1];
-    return panel('Projektübergaben',`<p>Aktuelle Phase: <strong>${esc(flow.phase || 'Kein Projekt')}</strong>. Jeder Bereich arbeitet mit derselben Projektakte.</p>${table(['Schritt','Module','Bestand'],core.stages.map(stage=>[esc(stage.name),stage.modules.map(id=>btn(core.definitions[id].name,'open',id)).join(' '),esc(flow.modules.filter(m=>stage.modules.includes(m.id)).reduce((n,m)=>n+m.count,0)+' Vorgänge')]))}${next?btn('An nächste Phase übergeben: '+next,'advance-phase',next,true):flow.phase==='Abgeschlossen'?'<form id="dwp-reopen" class="quick-form"><label>Grund für Wiederöffnung<input name="reason" required></label><button class="button" type="submit">Projekt wieder öffnen</button></form>':''}`)+panel('Offene Übergaben und Abschlussprüfungen',`${btn('Nächsten offenen Bereich öffnen','open',flow.next,true)}${table(['Bereich','Prüfpunkt'],flow.issues.map(i=>[btn(core.definitions[i.module].name,'open',i.module),esc(i.message)]))}`);
+    return panel('Projektübergaben',`<p>Aktuelle Phase: <strong>${esc(flow.phase || 'Kein Projekt')}</strong>. Jeder Bereich arbeitet mit derselben Projektakte.</p>${table(['Schritt','Module','Bestand'],core.stages.map(stage=>[esc(stage.name),stage.modules.map(id=>btn(core.definitions[id].name,'open',id)).join(' '),esc(flow.modules.filter(m=>stage.modules.includes(m.id)).reduce((n,m)=>n+m.count,0)+' Vorgänge')]),{stack:true})}${next?btn('An nächste Phase übergeben: '+next,'advance-phase',next,true):flow.phase==='Abgeschlossen'?'<form id="dwp-reopen" class="quick-form"><label>Grund für Wiederöffnung<input name="reason" required></label><button class="button" type="submit">Projekt wieder öffnen</button></form>':''}`)+panel('Offene Übergaben und Abschlussprüfungen',`${btn('Nächsten offenen Bereich öffnen','open',flow.next,true)}${table(['Bereich','Prüfpunkt'],flow.issues.map(i=>[btn(core.definitions[i.module].name,'open',i.module),esc(i.message)]),{stack:true})}`);
   }
   // Änderungsprotokoll (Logbuch): wer hat wann was geändert, vorher → nachher, mit Direktlink und Excel-Export.
   let auditFilter=null;
@@ -359,6 +387,16 @@
   }
   // ---- Modul 33: Normen- und Regelwerksregister (nur Metadaten, keine Normtexte) ----
   const normData=()=>window.DWPNormenregister;
+  // Modul 06: Regelwerks-Checkliste aus den LV-Texten (lv-pruefhilfe.js + Normenregister Modul 33).
+  function regelwerkPanel() {
+    const hilfe=window.DWPLvPruefhilfe,rows=normData()?.rows || [];
+    if(!hilfe || !db.project())return '';
+    const groups=hilfe.regelwerk(db.list('lv').map(r=>({number:r.data.number,text:r.data.text,section:r.data.section,groupPath:r.data.groupPath,materialName:db.get(r.data.materialId)?.data.name})),rows);
+    const intro='<p>Aus den Leistungstexten erkennt DWP die betroffenen Themen und stellt vorab die passenden Regeln aus dem Normen- und Regelwerksregister (Modul 33) zusammen: VOB, BGB, DIN-Normen, ZVDH-Fachregeln mit Flachdachrichtlinie sowie DGUV-Vorschriften und Arbeitsschutzregeln. So weiß der Bearbeiter vor der Kalkulation, worauf es ankommt. Volltexte bleiben beim Herausgeber; die Checkliste ersetzt keine fachliche Einzelprüfung.</p>';
+    if(!groups.length)return panel('Regelwerks-Checkliste zum LV',intro+'<p>Noch keine LV-Positionen mit Leistungstext im Projekt.</p>');
+    const entry=e=>`${e.quelle?`<a href="${esc(e.quelle)}" target="_blank" rel="noopener noreferrer">${esc(e.kennung)}</a>`:esc(e.kennung)}<br><small>${esc([e.titel,e.ausgabe || 'Ausgabe prüfen',e.status].filter((v,i,a)=>v && a.indexOf(v)===i).join(' · '))}</small>`;
+    return panel('Regelwerks-Checkliste zum LV',intro+table(['Thema','Positionen','Zu beachten'],groups.map(g=>[esc(g.topic),esc(g.positions.filter(Boolean).join(', ')),g.entries.map(entry).join('<br>')]))+`<div class="dwp-actions">${btn('Normenregister öffnen','open','knowledge')}</div>`);
+  }
   const normStatusClass=n=>!n.belegt?'status-amber':/Entwurf|Überarbeitung|Novelle|Neufassung|abgleichen|Abgleich/i.test(n.status)?'status-amber':'status-green';
   const normDate=v=>{const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?`${m[3]}.${m[2]}.${m[1]}`:String(v||'');};
   function normOutdated(list) {
@@ -403,7 +441,7 @@
     let summary='';
     if(mod.id==='customers')summary=panel('Kundenübersicht und Projektbezug',`<p>Je Kunde: Anschrift, verknüpfte Projekte sowie freigegebene Angebote, Rechnungen und Zahlungen aus den sichtbaren Projekten. Offene Beträge stammen ausschließlich aus freigegebenen Rechnungen und Zahlungen.</p>${list.length?table(['Kundennr.','Kunde / Anschrift','Projekte','Angebote','Rechnungen brutto','Bezahlt','Offen'],list.map(r=>{const o=db.customerOverview(r.id);return [esc(o.customerNumber || 'Wird beim nächsten Speichern vergeben'),`<strong>${esc(o.name)}</strong>${o.address.length?'<br>'+o.address.map(esc).join('<br>'):''}`,o.projects.length?o.projects.map(p=>`${esc(p.name)} (${esc(p.phase)})`).join('<br>'):'Kein Projekt',`${o.offers} · ${money(o.offerNet)} netto`,`${o.invoices} · ${money(o.gross)}`,money(o.paid),money(o.outstanding)];})):'<p>Noch keine Kunden erfasst.</p>'}`);
     if(mod.id==='projects')summary=panel('Aktuelle Projekte',`<p>Projekt gedrückt halten oder nach links wischen, dann „Löschen“ wählen. Danach dreimal Ja bestätigen.</p>${projectGestureRows()}`);
-    if(mod.id==='contract')summary=panel('Automatische LV-Datenprüfung',`<p>Prüft Mengen, Einheiten (Pauschale, Stück), Gliederung, Nachtragsnummern, Kostenansätze, Deckung, doppelte Leistungstexte, Wahlgruppen und Bedarfspositionen. Im Leistungstext werden bauseitige Leistungen, Leitfabrikat/Gleichwertigkeit, Abrechnung nach Aufwand und pauschale Einschlussformulierungen erkannt. Befunde sind Hinweise zur Rückfrage, keine rechtliche Bewertung, und können einzeln als Rückfrage gespeichert werden. Ändert sich die Position oder die Kalkulationsbasis, erscheint „Prüfung erneuern“. Vertragstexte und Fachregeln werden anhand der angegebenen Quelle separat geprüft.</p>${table(['Position','Befund','Rückfrage','Aktion'],db.contractReview().map(f=>[esc(f.number),esc(f.finding),esc(f.question),esc(f.reviewState)+' '+btn('Rückfrage anlegen','contract-finding',f.positionId+'/'+f.code)]))}`);
+    if(mod.id==='contract')summary=panel('Automatische LV-Datenprüfung',`<p>Prüft Mengen, Einheiten (Pauschale, Stück), Gliederung, Nachtragsnummern, Kostenansätze, Deckung, doppelte Leistungstexte, Wahlgruppen und Bedarfspositionen. Im Leistungstext werden bauseitige Leistungen, Leitfabrikat/Gleichwertigkeit, Abrechnung nach Aufwand und pauschale Einschlussformulierungen erkannt. Dazu prüft DWP die Werkstoffe aller Positionen auf Verträglichkeit, z. B. PVC-P-Bahn und Bitumen, PVC-P auf EPS/XPS, Teer und Bitumen sowie Kupfer mit Zink oder Aluminium. Befunde sind Hinweise zur Rückfrage, keine rechtliche Bewertung, und können einzeln als Rückfrage gespeichert werden. Ändert sich die Position oder die Kalkulationsbasis, erscheint „Prüfung erneuern“. Vertragstexte und Fachregeln werden anhand der angegebenen Quelle separat geprüft.</p>${table(['Position','Befund','Rückfrage','Aktion'],db.contractReview().map(f=>[esc(f.number),esc(f.finding),esc(f.question),esc(f.reviewState)+' '+btn('Rückfrage anlegen','contract-finding',f.positionId+'/'+f.code)]))}`)+regelwerkPanel();
     if(mod.id==='lv') summary=lvTreePanel()+panel('LV-Gliederung und Zwischensummen',`<p>Gliederung je Position als Gewerk / Titel / Abschnitt erfassen. Übergeordnete Summen enthalten ihre Unterabschnitte; sie werden nicht zusätzlich zur Kalkulationssumme addiert.</p>${table(['Gliederung','Ebene','Positionen','Netto'],db.lvGroups().map(g=>[esc(g.path),esc(g.level),esc(g.positions),money(g.net)]))}`);
     if(mod.id==='measurements') summary=panel('Freigegebenes Aufmaß und Abweichung',table(['Position','LV-Menge','Aufmaß','Differenz'],db.list('lv').map(r=>[esc(r.data.number),`${r.data.qty} ${esc(r.data.unit)}`,`${db.measured(r.id)} ${esc(r.data.unit)}`,esc(core.round(db.measured(r.id)-r.data.qty))])));
     if(mod.id==='operating') summary=panel('Kosten je produktiver Stunde',table(['Kostenansatz','€/h'],list.map(r=>[esc(r.data.title),money(r.data.annualCost/r.data.productiveHours)])));
@@ -1393,7 +1431,7 @@
       if(action==='delete-project'){promptProjectDeletion();return;}
       if(action==='direct-link'){
         if(!confirmPageChange())return;
-        window.location.assign(moduleUrl(current).href);return;
+        window.location.assign(moduleUrl(current,true).href);return;
       }
       if(window.DWPRemote?.active && ['backup','project-json','calc-csv','snapshot-csv','bfw-csv','closing-csv','print','workbook-download','import-text-download'].includes(action)) {
         const kind={backup:'backup','project-json':'project','calc-csv':'calculation','snapshot-csv':'positions','bfw-csv':'calculation','closing-csv':'closing',print:'record','workbook-download':'record','import-text-download':'record'}[action];
@@ -1724,6 +1762,7 @@
   document.querySelector('#f3-button')?.addEventListener('click',event=>{event.stopImmediatePropagation();closeQuickModal();openModule(state.currentView==='customers'?'customers':'projects');},true);
   document.addEventListener('keydown',event=>{if(event.key==='F3' && !document.querySelector('#app-shell').classList.contains('is-hidden')){event.preventDefault();event.stopImmediatePropagation();openModule(state.currentView==='customers'?'customers':'projects');}},true);
   const globalSearch=document.querySelector('#global-search');
+  {const longHint=globalSearch.getAttribute('placeholder')||'',narrow=window.matchMedia?.('(max-width:650px)');const setHint=()=>globalSearch.setAttribute('placeholder',narrow?.matches?'Suchen …':longHint);setHint();narrow?.addEventListener?.('change',setHint);}
   globalSearch.addEventListener('input',event=>event.stopImmediatePropagation(),true);
   globalSearch.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();try{searchRecords(globalSearch.value);}catch(e){showError(e);}}});
   document.querySelector('#notification-button').addEventListener('click',event=>{
